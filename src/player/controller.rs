@@ -824,7 +824,8 @@ impl Player {
         self.imp().current_song.borrow().as_ref().cloned()
     }
 
-    pub fn clear(&self) -> ClientResult<()> {
+    #[inline]
+    pub fn clear(&self) {
         self.stop_polling();
         self.imp().queue.remove_all();
         self.imp().outputs.remove_all();
@@ -834,7 +835,6 @@ impl Player {
         // Queue IDs are reissued from the state file after an MPD restart, so a stale
         // current_song could match a different file's new ID.
         self.imp().current_song.take();
-        Ok(())
     }
 
     pub async fn populate(&self) -> ClientResult<()> {
@@ -877,9 +877,7 @@ impl Player {
                                     this.select_fft_backend();
                                 }
                                 ConnectionState::Connecting => {
-                                    if let Err(e) = this.clear() {
-                                        dbg!(e);
-                                    }
+                                    this.clear();
                                 }
                                 _ => {}
                             }

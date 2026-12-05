@@ -785,9 +785,8 @@ impl EuphonicaApplication {
                 return Err(ClientError::Server(e));
             }
         }
+        // Controller state clear is now handled by the controllers themselves (whenever ConnectionState drops to Connecting).
         self.get_client().connect().await?;
-        self.get_library().clear();
-        self.get_player().clear()?;
         Ok(())
     }
 
