@@ -53,7 +53,7 @@ mod imp {
         #[template_child]
         pub consume: TemplateChild<gtk::ToggleButton>,
         #[template_child]
-        pub clear_queue: TemplateChild<gtk::Button>,
+        pub clear_queue: TemplateChild<adw::SplitButton>,
 
         #[template_child]
         pub search_btn: TemplateChild<gtk::ToggleButton>,
@@ -218,6 +218,26 @@ mod imp {
                 ))
                 .build();
 
+            let action_clear_except_current = gio::ActionEntry::builder("clear-except-current")
+                .activate(clone!(
+                    #[weak]
+                    obj,
+                    move |_, _, _| {
+                        glib::spawn_future_local(clone!(
+                            #[weak]
+                            obj,
+                            async move {
+                                if let Some(player) = obj.imp().player.upgrade() {
+                                    if let Err(e) = player.clear_queue_except_current().await {
+                                        dbg!(e);
+                                    }
+                                }
+                            }
+                        ));
+                    }
+                ))
+                .build();
+
             let action_save = gio::ActionEntry::builder("save")
                 .activate(clone!(
                     #[weak]
@@ -254,6 +274,7 @@ mod imp {
                 action_clear_rating,
                 action_scroll_to_playing,
                 action_stop_and_clear,
+                action_clear_except_current,
                 action_save,
                 action_jump_to_current,
                 action_toggle_autoscroll,
