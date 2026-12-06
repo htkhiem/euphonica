@@ -168,7 +168,30 @@
 			<default>[",", ";", ":", "&amp;", "/", "//", "\\", "\\\\", " X ", "feat.", " ft.", "(ft.", ",ft.", "duet with", "special guest"]</default>
 		</key>
 		<key name="artist-tag-delim-exceptions" type="as">
-			<default>["Simon &amp; Garfunkel", "Above &amp; Beyond"]</default>
+			<!-- Artists whose names contain a default delimiter. Most-listened artists on
+			     ListenBrainz (sitewide stats, Dec 2026) whose names would otherwise be split. -->
+			<default>[
+				"Tyler, The Creator",
+				"AC/DC",
+				"King Gizzard &amp; the Lizard Wizard",
+				"Bob Marley &amp; The Wailers",
+				"Simon &amp; Garfunkel",
+				"Mumford &amp; Sons",
+				"Nick Cave &amp; the Bad Seeds",
+				"Daryl Hall &amp; John Oates",
+				"Iron &amp; Wine",
+				"Earth, Wind &amp; Fire",
+				"Macklemore &amp; Ryan Lewis",
+				"Black Country, New Road",
+				"Echo &amp; the Bunnymen",
+				"Above &amp; Beyond",
+				"Leslie Odom, Jr.",
+				"HUNTR/X",
+				"Joey Valence &amp; Brae",
+				"TOMORROW X TOGETHER",
+				"DOMi &amp; JD BECK",
+				"156/Silence"
+			]</default>
 		</key>
 		<key name="genre-tag-delims" type="as">
 			<default>[" / ", ";", "&amp;", ",", "/"]</default>
