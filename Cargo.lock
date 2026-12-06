@@ -2384,7 +2384,7 @@ dependencies = [
 [[package]]
 name = "mpd"
 version = "0.1.0"
-source = "git+https://github.com/htkhiem/rust-mpd.git?rev=f45a531d4a2d2c6fce28eda3f703eee37e832d21#f45a531d4a2d2c6fce28eda3f703eee37e832d21"
+source = "git+https://github.com/htkhiem/rust-mpd.git?rev=069d063e3194781bed2243bb83376d4da93453c9#069d063e3194781bed2243bb83376d4da93453c9"
 dependencies = [
  "bufstream",
  "fxhash",
