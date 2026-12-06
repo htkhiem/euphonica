@@ -3,12 +3,12 @@ use crate::{
     application::EuphonicaApplication,
     cache::{Cache, sqlite},
     client::{
-        ClientState, ConnectionState, Error as ClientError, MpdWrapper, Result as ClientResult,
-        StickerSetMode,
+        ClientState, Error as ClientError, MpdWrapper, Result as ClientResult, StickerSetMode,
     },
-    common::{QualityGrade, Song, Stickers},
+    common::{ConnectionState, QualityGrade, Song, Stickers},
     config::APPLICATION_ID,
     meta_providers::models::Lyrics,
+    server::{INTERNAL_FIFO_FORMAT, internal_fifo_path},
     utils::{
         current_unix_timestamp, get_image_cache_path, prettify_audio_format, settings_manager,
     },
@@ -44,6 +44,16 @@ use super::fft_backends::{
 };
 
 const STATUS_POLL_INTERVAL: Duration = Duration::from_secs(1);
+
+/// RAII guard for status update lock. This ensures only one status
+/// update is in flight at any time.
+struct StatusUpdateGuard<'a>(&'a Cell<bool>);
+
+impl Drop for StatusUpdateGuard<'_> {
+    fn drop(&mut self) {
+        self.0.set(false);
+    }
+}
 
 #[derive(Clone, Copy, Debug, glib::Enum, PartialEq, Default)]
 #[enum_type(name = "EuphonicaPlaybackState")]
@@ -118,9 +128,9 @@ impl PlaybackFlow {
     pub fn next_in_cycle(&self) -> Self {
         match *self {
             PlaybackFlow::Sequential => PlaybackFlow::Repeat,
-            PlaybackFlow::Repeat => PlaybackFlow::Single,
-            PlaybackFlow::Single => PlaybackFlow::RepeatSingle,
-            PlaybackFlow::RepeatSingle => PlaybackFlow::Sequential,
+            PlaybackFlow::Repeat => PlaybackFlow::RepeatSingle,
+            PlaybackFlow::RepeatSingle => PlaybackFlow::Single,
+            PlaybackFlow::Single => PlaybackFlow::Sequential,
         }
     }
 
@@ -197,6 +207,11 @@ mod imp {
         pub lyrics_handle: RefCell<Option<glib::JoinHandle<()>>>,
         pub queue_len: Cell<u32>,
         pub current_song: RefCell<Option<Song>>,
+        // Set while update_status() is running. Concurrent runs (idle events,
+        // poller, connect) are skipped rather than serialized: a skipped run's
+        // trigger is picked up by the 1s poller or the next idle event, so the
+        // display can lag by at most ~1s.
+        pub status_update_busy: Cell<bool>,
         pub current_lyric_line: Cell<u32>,
         pub format: RefCell<Option<AudioFormat>>,
         pub bitrate: Cell<u32>,
@@ -286,6 +301,7 @@ mod imp {
                 queue: gio::ListStore::new::<Song>(),
                 queue_len: Cell::new(0),
                 current_song: RefCell::new(None),
+                status_update_busy: Cell::new(false),
                 current_lyric_line: Cell::default(),
                 format: RefCell::new(None),
                 bitrate: Cell::default(),
@@ -341,40 +357,41 @@ mod imp {
             self.fft_backend
                 .replace(Some(self.obj().init_fft_backend()));
             let settings = settings_manager();
-            settings
-                .child("client")
+            // Derive which FFT backend to use on-the-fly
+            let this = self.obj();
+            this.select_fft_backend();
+            let client_settings = settings.child("client");
+            client_settings.connect_changed(Some("mpd-use-own-server"), {
+                clone!(
+                    #[weak]
+                    this,
+                    move |_, _| {
+                        this.select_fft_backend();
+                    }
+                )
+            });
+            client_settings.connect_changed(Some("mpd-visualizer-pcm-source"), {
+                clone!(
+                    #[weak]
+                    this,
+                    move |_, _| {
+                        this.select_fft_backend();
+                    }
+                )
+            });
+
+            client_settings
                 .bind(
-                    "mpd-visualizer-pcm-source",
-                    self.obj().as_ref(),
-                    "fft-backend-idx",
+                    "pipewire-restart-between-songs",
+                    this.as_ref(),
+                    "pipewire-restart-between-songs",
                 )
                 .get_only()
-                .mapping(|var, _| {
-                    if let Some(name) = var.get::<String>() {
-                        match name.as_str() {
-                            "fifo" => Some(0i32.to_value()),
-                            "pipewire" => Some(1i32.to_value()),
-                            _ => unimplemented!(),
-                        }
-                    } else {
-                        None
-                    }
-                })
                 .build();
 
             settings
                 .child("ui")
                 .bind("use-visualizer", self.obj().as_ref(), "use-visualizer")
-                .get_only()
-                .build();
-
-            settings
-                .child("client")
-                .bind(
-                    "pipewire-restart-between-songs",
-                    self.obj().as_ref(),
-                    "pipewire-restart-between-songs",
-                )
                 .get_only()
                 .build();
 
@@ -567,15 +584,17 @@ mod imp {
                         }
                         "fft-backend-idx" => {
                             if let Ok(new) = value.get::<i32>() {
-                                let old = this.fft_backend_idx.replace(new);
+                                let _ = this.fft_backend_idx.replace(new);
 
-                                if old != new {
-                                    this.obj().maybe_stop_fft_thread().await;
-                                    this.fft_backend
-                                        .replace(Some(this.obj().init_fft_backend()));
-                                    this.obj().maybe_start_fft_thread();
-                                    this.obj().notify("fft-backend-idx");
-                                }
+                                // For simplicity, ALWAYS restart backend regardless of whether the property actually changed or not.
+                                // Some startup code paths (spaghetti ik) relies on this to start the backend. Refusing to restart
+                                // might cause the FIFO backend to never start as its index is 0, which coincidentally is  the
+                                // default value the Player controller was created for.
+                                this.obj().maybe_stop_fft_thread().await;
+                                this.fft_backend
+                                    .replace(Some(this.obj().init_fft_backend()));
+                                this.obj().maybe_start_fft_thread();
+                                this.obj().notify("fft-backend-idx");
                             }
                         }
                         "pipewire-restart-between-songs" => {
@@ -637,9 +656,40 @@ impl Default for Player {
 }
 
 impl Player {
-    fn init_fft_backend(&self) -> Rc<dyn FftBackendExt> {
+    /// Figure out which FFT backend to use from the current settings then start it.
+    /// If standalone, always use FIFO; else read from gsettings.
+    /// The FFT thread is restarted unconditionally because the standalone toggle alone changes
+    /// the FIFO path/format even when the backend index stays the same.
+    fn select_fft_backend(&self) {
         let client_settings = settings_manager().child("client");
-        match client_settings.enum_("mpd-visualizer-pcm-source") {
+        let idx = if client_settings.boolean("mpd-use-own-server") {
+            0
+        } else {
+            client_settings.enum_("mpd-visualizer-pcm-source")
+        };
+        self.set_property("fft-backend-idx", idx.to_value()); // property setter will also trigger restart
+    }
+
+    /// The effective (FIFO path, format) pair for the FIFO FFT backend.
+    /// Standalone Mode uses the internally-managed FIFO and its locked format;
+    /// otherwise the user's saved values are returned untouched (never written by us).
+    pub fn effective_fifo_input(&self) -> (String, String) {
+        let client_settings = settings_manager().child("client");
+        if client_settings.boolean("mpd-use-own-server") {
+            (
+                internal_fifo_path().to_string_lossy().into_owned(),
+                INTERNAL_FIFO_FORMAT.clone(),
+            )
+        } else {
+            (
+                client_settings.string("mpd-fifo-path").into(),
+                client_settings.string("mpd-fifo-format").into(),
+            )
+        }
+    }
+
+    fn init_fft_backend(&self) -> Rc<dyn FftBackendExt> {
+        match self.imp().fft_backend_idx.get() {
             0 => Rc::new(FifoFftBackend::new(self.clone())),
             1 => Rc::new(PipeWireFftBackend::new(self.clone())),
             _ => unimplemented!(),
@@ -672,6 +722,10 @@ impl Player {
         {
             backend.set_param(key, val);
         }
+    }
+
+    pub fn get_fft_backend_idx(&self) -> i32 {
+        self.imp().fft_backend_idx.get()
     }
 
     /// Lazily get an MPRIS server. This will always be invoked near the start anyway
@@ -722,7 +776,7 @@ impl Player {
     // On each FFT frame (not screen frame):
     // 1. Read app preferences.
     //    - If visualiser is disabled or stop flag is true, then stop this thread.
-    //    - Else, read the specified number of samples from the named pipe.
+    //    - Else, read the specified number of samples.
     //      This may have changed from the last frame by the user.
     //    - Get the number of frequencies set by the user. Again this can be changed on-the-fly.
     // 2. Perform FFT & extrapolate to the marker frequencies.
@@ -739,7 +793,7 @@ impl Player {
     }
 
     async fn maybe_stop_fft_thread(&self) {
-        println!("Stopping PipeWire backend...");
+        println!("Stopping FFT backend...");
         if let Some(backend) = self.imp().fft_backend.borrow().as_ref() {
             backend.stop().await;
         }
@@ -777,6 +831,9 @@ impl Player {
         self.imp().queue_initialized.set(false);
         self.imp().queue_version.set(0);
         self.imp().expected_queue_version.set(0);
+        // Queue IDs are reissued from the state file after an MPD restart, so a stale
+        // current_song could match a different file's new ID.
+        self.imp().current_song.take();
         Ok(())
     }
 
@@ -814,6 +871,10 @@ impl Player {
                                     if let Err(e) = this.populate().await {
                                         dbg!(e);
                                     }
+                                    // Also restart FFT backend. In Standalone Mode our server process takes some time to start,
+                                    // during which attempting to start the FIFO backend will fail (unlike PipeWire, FIFO
+                                    // can only be read while MPD is running).
+                                    this.select_fft_backend();
                                 }
                                 ConnectionState::Connecting => {
                                     if let Err(e) = this.clear() {
@@ -941,7 +1002,7 @@ impl Player {
             .current_song
             .borrow()
             .as_ref()
-            .and_then(|song| song.get_info().duration)
+            .and_then(|song| song.get_inner().duration)
             .is_some_and(|duration| {
                 Duration::from_secs_f64(self.position())
                     + at.saturating_duration_since(self.imp().position_sampled_at.get())
@@ -955,6 +1016,14 @@ impl Player {
     /// that returns everything at once. This update function will take what's
     /// relevant and update the GObject properties accordingly.
     pub async fn update_status(&self) -> ClientResult<()> {
+        // Only one update in flight at a time. We poll every second anyway
+        // while songs are playing.
+        let busy: &Cell<bool> = &self.imp().status_update_busy;
+        if busy.get() {
+            return Ok(());
+        }
+        busy.set(true);
+        let _guard = StatusUpdateGuard(busy);
         let status;
         if let Ok(client) = self.client() {
             status = client.get_status().await.unwrap_or_default();
@@ -1084,11 +1153,16 @@ impl Player {
             }
         }
 
-        // Update playing status of songs in the queue
+        // Check if current song has changed.
+        // From v1.0 onward the new Song struct doesn't have an is_playing field anymore,
+        // and is-playing indication is now simply that row in the Queue View being selected.
         if let Some(new_queue_place) = status.song {
             let needs_refresh: bool;
             let prev_uri: Option<String>;
             {
+                // Queue IDs are stable within a session: MPD only reissues them on
+                // restart, and clear() drops current_song on (re)connect, so a
+                // matching ID is the same song.
                 let curr_song = self.imp().current_song.borrow();
                 needs_refresh = curr_song
                     .as_ref()
@@ -1097,44 +1171,44 @@ impl Player {
             };
 
             if needs_refresh {
-                if let Some(prev_uri) = prev_uri {
-                    // Conform to myMPD's skipCount rule but take care not to mark a song as skipped if we've
-                    // already marked it as played this time (via playCount and lastPlayed).
-                    // We can't use status.elapsed here as it'd be for the new song, not the old one.
-                    if !self.imp().saved_to_history.get() && self.position() > 10.0 {
-                        // These are optional & can fail when stickers aren't enabled.
-                        // Don't use ? on their results.
-                        let _ = self
-                            .client()?
-                            .set_sticker(
-                                "song",
-                                prev_uri.clone(),
-                                Stickers::SKIP_COUNT.into(),
-                                "1".into(),
-                                StickerSetMode::Inc,
-                            )
-                            .await;
-
-                        let _ = self
-                            .client()?
-                            .set_sticker(
-                                "song",
-                                prev_uri,
-                                Stickers::LAST_SKIPPED.into(),
-                                current_unix_timestamp().to_string().into(),
-                                StickerSetMode::Set,
-                            )
-                            .await;
-                    }
-                }
-
-                // Always fetch as the queue might not have been populated yet
+                // Always fetch as the queue might not have been populated yet.
                 match self
                     .client()?
                     .get_song_at_queue_id(new_queue_place.id, true)
                     .await
                 {
                     Ok(Some(new_song)) => {
+                        if let Some(prev_uri) = prev_uri {
+                            // Conform to myMPD's skipCount rule but take care not to mark a song as skipped if we've
+                            // already marked it as played this time (via playCount and lastPlayed).
+                            // We can't use status.elapsed here as it'd be for the new song, not the old one.
+                            if !self.imp().saved_to_history.get() && self.position() > 10.0 {
+                                // These are optional & can fail when stickers aren't enabled.
+                                // Don't use ? on their results.
+                                let _ = self
+                                    .client()?
+                                    .set_sticker(
+                                        "song",
+                                        prev_uri.clone(),
+                                        Stickers::SKIP_COUNT.into(),
+                                        "1".into(),
+                                        StickerSetMode::Inc,
+                                    )
+                                    .await;
+
+                                let _ = self
+                                    .client()?
+                                    .set_sticker(
+                                        "song",
+                                        prev_uri,
+                                        Stickers::LAST_SKIPPED.into(),
+                                        current_unix_timestamp().to_string().into(),
+                                        StickerSetMode::Set,
+                                    )
+                                    .await;
+                            }
+                        }
+
                         // Update stickers
                         let _ = self
                             .client()?
@@ -1171,11 +1245,10 @@ impl Player {
                                     .cache
                                     .get()
                                     .unwrap()
-                                    .get_lyrics(new_song.get_info(), true, false, None) // overwrite == false means upsert
+                                    .get_lyrics(new_song.get_inner_arc(), true, false, None) // overwrite == false means upsert
                                     .await;
                                 if !this.current_song().is_some_and(|song| {
-                                    song.get_info().get_comp_id()
-                                        == new_song.get_info().get_comp_id()
+                                    song.get_comp_id() == new_song.get_comp_id()
                                 }) {
                                     return;
                                 }
@@ -1251,7 +1324,7 @@ impl Player {
                             && (new_position_dur.as_secs_f32() / dur >= 0.5
                                 || new_position_dur.as_secs_f32() >= 240.0)
                         {
-                            match sqlite::add_to_history(curr_song.get_info()) {
+                            match sqlite::add_to_history(curr_song.get_inner()) {
                                 Ok(()) => {
                                     self.emit_by_name::<()>("history-changed", &[]);
                                 }
@@ -1283,13 +1356,14 @@ impl Player {
         // song, which is not what we want.
         if status.song.is_none() || status.state == State::Stop {
             // No song is playing. Update state accordingly.
-            if let Some(_) = self.imp().current_song.take() {
+            if self.imp().current_song.take().is_some() {
                 self.imp().saved_to_history.set(false);
                 self.notify("title");
                 self.notify("artist");
                 self.notify("album");
                 self.notify("rating");
                 self.notify("duration");
+                self.notify("queue-id");
                 cover_changed = Some(true);
                 // Update MPRIS side
                 if self.imp().mpris_enabled.get() {
@@ -1587,14 +1661,14 @@ impl Player {
     }
 
     pub fn artist(&self) -> Option<String> {
-        self.current_song().and_then(|s| s.get_artist_str())
+        self.current_song().map(|s| s.get_artist_str().to_owned())
     }
 
     pub fn album(&self) -> Option<String> {
         self.current_song()
             .as_ref()
-            .and_then(|s| s.get_album())
-            .map(|a| a.title.to_owned())
+            .and_then(|s| s.get_album_title())
+            .map(ToOwned::to_owned)
     }
 
     pub async fn current_song_cover_path(&self, thumbnail: bool) -> ClientResult<Option<PathBuf>> {
@@ -1687,6 +1761,22 @@ impl Player {
             self.notify("position");
         }
         old
+    }
+
+    pub async fn seek_increment(&self, forward: bool) -> ClientResult<()> {
+        let curr = self.position();
+        let increment = settings_manager().child("player").double("seek-increment");
+        if forward {
+            // Leave 1s before end
+            let end = self.duration();
+            if end > 1 {
+                let max_pos = end - 1;
+                return self.send_seek((curr + increment).min(max_pos as f64)).await;
+            }
+        } else {
+            return self.send_seek((curr - increment).max(0.0)).await;
+        }
+        Ok(())
     }
 
     pub async fn send_seek(&self, new_pos: f64) -> ClientResult<()> {
@@ -2019,7 +2109,7 @@ impl Player {
             && let Ok(lyrics) = Lyrics::try_from_synced_lrclib_str(text)
                 .or_else(|_| Lyrics::try_from_plain_lrclib_str(text))
         {
-            sqlite::write_lyrics(curr_song.get_info(), Some(&lyrics))
+            sqlite::write_lyrics(curr_song.get_inner(), Some(&lyrics))
                 .expect("Unable to import lyrics into SQLite DB");
             self.abort_lyrics_fetch();
             self.update_lyrics(Some(lyrics));
@@ -2028,7 +2118,7 @@ impl Player {
 
     pub fn import_lyrics_obj(&self, lyrics: Lyrics) {
         if let Some(curr_song) = self.current_song() {
-            sqlite::write_lyrics(curr_song.get_info(), Some(&lyrics))
+            sqlite::write_lyrics(curr_song.get_inner(), Some(&lyrics))
                 .expect("Unable to import lyrics into SQLite DB");
             self.abort_lyrics_fetch();
             self.update_lyrics(Some(lyrics));
@@ -2037,7 +2127,7 @@ impl Player {
 
     pub fn clear_lyrics(&self) {
         if let Some(curr_song) = self.current_song() {
-            sqlite::write_lyrics(curr_song.get_info(), None)
+            sqlite::write_lyrics(curr_song.get_inner(), None)
                 .expect("Unable to clear lyrics from DB");
             self.abort_lyrics_fetch();
             self.update_lyrics(None);

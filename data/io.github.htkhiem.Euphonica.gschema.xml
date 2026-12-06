@@ -9,6 +9,7 @@
 		<value nick="filename" value="6"/>
 		<value nick="last-modified" value="7"/>
 		<value nick="rating" value="8"/>
+		<value nick="disc-track" value="9"/>
 	</enum>
 
 	<enum id="io.github.htkhiem.Euphonica.sortdir">
@@ -24,6 +25,7 @@
 	<enum id="io.github.htkhiem.Euphonica.volumeunit">
 		<value nick="percents" value="0"/>
 		<value nick="decibels" value="1"/>  <!-- Works as boolean too -->
+		<value nick="none" value="2"/>
 	</enum>
 
 	<enum id="io.github.htkhiem.Euphonica.titlewrapmode">
@@ -39,16 +41,37 @@
 		<value nick="stop-and-clear" value="3"/>
 	</enum>
 
+	<enum id="io.github.htkhiem.Euphonica.rowdoublepressaction">
+		<value nick="do-nothing" value="0"/>
+		<value nick="append" value="1"/>
+		<value nick="append-and-play" value="2"/>
+		<value nick="replace" value="3"/>
+		<value nick="replace-and-play" value="4"/>
+		<value nick="replace-view-and-play" value="5"/>
+	</enum>
+
 	<!-- Order matches combobox in Preferences/UI tab, while nick matches stackpage name. -->
+	<enum id="io.github.htkhiem.Euphonica.theaudiodbapiversion">
+		<value nick="v1" value="1"/>
+		<value nick="v2" value="2"/>
+	</enum>
+
 	<enum id="io.github.htkhiem.Euphonica.view">
 		<value nick="last" value="0"/>
 		<value nick="recent" value="1"/>
 		<value nick="albums" value="2"/>
 		<value nick="artists" value="3"/>
 		<value nick="folders" value="4"/>
-		<value nick="playlists" value="5"/>
-		<value nick="dyn-playlists" value="6"/>
-		<value nick="queue" value="7"/>
+		<value nick="songs" value="5"/>
+		<value nick="playlists" value="6"/>
+		<value nick="dyn-playlists" value="7"/>
+		<value nick="queue" value="8"/>
+	</enum>
+
+	<enum id="io.github.htkhiem.Euphonica.recentsubview">
+		<value nick="albums" value="0"/>
+		<value nick="artists" value="1"/>
+		<value nick="songs" value="2"/>
 	</enum>
 
 	<!-- Unused, but kept for compatibility -->
@@ -68,9 +91,22 @@
 		<key name="background-portal-available" type="b">
 			<default>true</default>
 		</key>
+
+		<key name="n-threads" type="u">
+			<default>4</default>
+		</key>
 	</schema>
 
 	<schema id="io.github.htkhiem.Euphonica.client" path="/io/github/htkhiem/Euphonica/client/">
+		<key name="mpd-use-own-server" type="b">
+			<default>false</default>
+		</key>
+		<key name="mpd-override-exec-path" type="b">
+			<default>false</default>
+		</key>
+		<key name="mpd-exec-path" type="s">
+			<default>'mpd'</default>
+		</key>
 		<key name="mpd-auto-reconnect" type="b">
 			<default>true</default>
 		</key>
@@ -183,12 +219,6 @@
 			<summary>Maximum resolution for cached images</summary>
 		</key>
 
-		<key name="n-image-threads" type="u">
-			<default>4</default>
-			<summary>Number of threads for image processing operations</summary>
-			<description>Controls the number of threads used for parallel image processing (resizing, encoding, decoding). More threads does not always mean better performance. Requires restart to take effect.</description>
-		</key>
-
 		<key name="optimize-embedded-cover-loading" type="b">
 			<default>false</default>
 		</key>
@@ -206,7 +236,7 @@
 		</key>
 
 		<key name="order" type="as">
-			<default>["musicbrainz", "lastfm", "lrclib"]</default>
+			<default>["musicbrainz", "lastfm", "lrclib", "theaudiodb"]</default>
 			<summary>The order of providers within the daisy chain.</summary>
 			<description>
 			Providers will be called in this order. Provider names are as returned by the
@@ -228,6 +258,7 @@
 		<child schema="io.github.htkhiem.Euphonica.metaprovider.lastfm" name="lastfm"/>
 		<child schema="io.github.htkhiem.Euphonica.metaprovider.musicbrainz" name="musicbrainz"/>
 		<child schema="io.github.htkhiem.Euphonica.metaprovider.lrclib" name="lrclib"/>
+		<child schema="io.github.htkhiem.Euphonica.metaprovider.theaudiodb" name="theaudiodb"/>
 	</schema>
 
 	<schema id="io.github.htkhiem.Euphonica.metaprovider.lastfm" path="/io/github/htkhiem/Euphonica/metaprovider/lastfm/">
@@ -269,13 +300,48 @@
 		</key>
 	</schema>
 
+	<schema id="io.github.htkhiem.Euphonica.metaprovider.theaudiodb" path="/io/github/htkhiem/Euphonica/metaprovider/theaudiodb/">
+		<key name="name" type="s">
+			<default>'TheAudioDB'</default>
+		</key>
+		<key name="enabled" type="b">
+			<default>false</default>
+		</key>
+		<key name="api-key" type="s">
+			<default>''</default>
+			<summary>TheAudioDB API key</summary>
+			<description>
+				The API key can be found on your user profile at theaudiodb.com.
+				Note: the v2 API is only available for premium subscribers.
+			</description>
+		</key>
+		<key name="api-version" enum="io.github.htkhiem.Euphonica.theaudiodbapiversion">
+			<default>'v1'</default>
+			<summary>TheAudioDB API version</summary>
+			<description>
+				v1 is the legacy query-parameter API. v2 is the newer REST-style API
+				available to premium subscribers only.
+			</description>
+		</key>
+		<key name="download-album-art" type="b">
+			<default>true</default>
+		</key>
+		<key name="download-artist-avatar" type="b">
+			<default>true</default>
+		</key>
+	</schema>
+
 	<schema id="io.github.htkhiem.Euphonica.player" path="/io/github/htkhiem/Euphonica/player/">
 		<key name="enable-mpris" type="b">
 			<default>true</default>
 		</key>
 
+		<key name="seek-increment" type="d">
+			<default>5.0</default>
+		</key>
+
 		<key name="visualizer-fft-samples" type="u">
-			<default>512</default>
+			<default>2048</default>
 		</key>
 
 		<key name="visualizer-fps" type="u">
@@ -303,6 +369,12 @@
 	</schema>
 
 	<schema id="io.github.htkhiem.Euphonica.ui" path="/io/github/htkhiem/Euphonica/ui/">
+		<key name="is-touchscreen" type="b">
+			<default>true</default>
+		</key>
+		<key name="show-seek-buttons" type="b">
+			<default>true</default>
+		</key>
 		<key name="colorscheme" type="s">
 			<default>'follow'</default>
 		</key>
@@ -342,7 +414,7 @@
 			<default>0.75</default>
 		</key>
 		<key name="visualizer-scale" type="d">
-			<default>1.0</default>
+			<default>10.0</default>
 		</key>
 		<!-- DEPRECATED AND UNUSED -->
 		<key name="visualizer-blend-mode" type="u">
@@ -384,6 +456,10 @@
 			<default>true</default>
 			<summary>Automatically scroll to the currently playing song in the queue</summary>
 		</key>
+		<key name="action-on-row-double-press" enum='io.github.htkhiem.Euphonica.rowdoublepressaction'>
+			<default>'replace-view-and-play'</default>
+			<summary>Action to perform when a song or folder row is double-pressed</summary>
+		</key>
 		<key name="artist-show-all-songs" type="b">
             <default>false</default>
             <summary>If true, artist content view opens in All Songs tab.</summary>
@@ -403,15 +479,22 @@
 	</schema>
 
 	<schema id="io.github.htkhiem.Euphonica.state" path="/io/github/htkhiem/Euphonica/state/">
+		<child schema="io.github.htkhiem.Euphonica.state.homeview" name="homeview"/>
 		<child schema="io.github.htkhiem.Euphonica.state.albumview" name="albumview"/>
 		<child schema="io.github.htkhiem.Euphonica.state.artistview" name="artistview"/>
 		<child schema="io.github.htkhiem.Euphonica.state.folderview" name="folderview"/>
+		<child schema="io.github.htkhiem.Euphonica.state.songview" name="songview"/>
 		<child schema="io.github.htkhiem.Euphonica.state.playlistview" name="playlistview"/>
 		<child schema="io.github.htkhiem.Euphonica.state.dynplaylistview" name="dynplaylistview"/>
 		<child schema="io.github.htkhiem.Euphonica.state.queueview" name="queueview"/>
 
 		<key name="onboarded" type="b">
 			<default>false</default>
+		</key>
+
+		<key name="row-double-press-toast-shown" type="b">
+			<default>false</default>
+			<summary>Whether the one-time row double-press hint toast has been shown</summary>
 		</key>
 
 		<!-- Remember last window size -->
@@ -445,6 +528,14 @@
 		</key>
 	</schema>
 
+	<schema id="io.github.htkhiem.Euphonica.state.homeview" path="/io/github/htkhiem/Euphonica/state/homeview/">
+		<!-- Album view state -->
+		<key name='recent-subview' enum='io.github.htkhiem.Euphonica.recentsubview'>
+			<default>'songs'</default>
+			<summary>Last selected subview of Recent section</summary>
+		</key>
+	</schema>
+
 	<schema id="io.github.htkhiem.Euphonica.state.albumview" path="/io/github/htkhiem/Euphonica/state/albumview/">
 		<!-- Album view state -->
 		<key name='sort-by' enum='io.github.htkhiem.Euphonica.sortby'>
@@ -455,6 +546,26 @@
 		<key name="sort-direction" enum='io.github.htkhiem.Euphonica.sortdir'>
 			<default>'asc'</default>
 			<summary>Album View sort direction</summary>
+		</key>
+
+		<key name='sort-by-2' enum='io.github.htkhiem.Euphonica.sortby'>
+			<default>'release-date'</default>
+			<summary>Album View second sort criterion</summary>
+		</key>
+
+		<key name="sort-direction-2" enum='io.github.htkhiem.Euphonica.sortdir'>
+			<default>'asc'</default>
+			<summary>Album View second sort direction</summary>
+		</key>
+
+		<key name='sort-by-3' enum='io.github.htkhiem.Euphonica.sortby'>
+			<default>'album-artist'</default>
+			<summary>Album View third sort criterion</summary>
+		</key>
+
+		<key name="sort-direction-3" enum='io.github.htkhiem.Euphonica.sortdir'>
+			<default>'asc'</default>
+			<summary>Album View third sort direction</summary>
 		</key>
 	</schema>
 
@@ -481,6 +592,39 @@
 		<key name="sort-direction" enum='io.github.htkhiem.Euphonica.sortdir'>
 			<default>'asc'</default>
 			<summary>Folder View sort direction</summary>
+		</key>
+	</schema>
+
+	<schema id="io.github.htkhiem.Euphonica.state.songview" path="/io/github/htkhiem/Euphonica/state/songview/">
+		<!-- Song view state -->
+		<key name='sort-by' enum='io.github.htkhiem.Euphonica.sortby'>
+			<default>'album-artist'</default>
+			<summary>Song View sort criterion</summary>
+		</key>
+
+		<key name="sort-direction" enum='io.github.htkhiem.Euphonica.sortdir'>
+			<default>'asc'</default>
+			<summary>Song View sort direction</summary>
+		</key>
+
+		<key name='sort-by-2' enum='io.github.htkhiem.Euphonica.sortby'>
+			<default>'release-date'</default>
+			<summary>Song View second sort criterion</summary>
+		</key>
+
+		<key name="sort-direction-2" enum='io.github.htkhiem.Euphonica.sortdir'>
+			<default>'asc'</default>
+			<summary>Song View second sort direction</summary>
+		</key>
+
+		<key name='sort-by-3' enum='io.github.htkhiem.Euphonica.sortby'>
+			<default>'disc-track'</default>
+			<summary>Song View third sort criterion</summary>
+		</key>
+
+		<key name="sort-direction-3" enum='io.github.htkhiem.Euphonica.sortdir'>
+			<default>'asc'</default>
+			<summary>Song View third sort direction</summary>
 		</key>
 	</schema>
 

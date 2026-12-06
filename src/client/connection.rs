@@ -7,7 +7,7 @@ use mpd::{
         Error as MpdError, ErrorCode as MpdErrorCode, ProtoError, Result as MpdResult, ServerError,
     },
     search::Window,
-    song::PosIdChange,
+    song::{PosIdChange, Song as SongInfo},
 };
 use oneshot::Sender as OneShotSender;
 use rand::seq::SliceRandom;
@@ -16,20 +16,21 @@ use rustc_hash::FxHashSet;
 #[cfg(target_os = "linux")]
 use std::os::{linux::net::SocketAddrExt, unix::net::SocketAddr};
 use std::{
-    borrow::Cow, cell::RefCell, cmp::Ordering as StdOrdering, net::TcpStream, ops::Range,
-    os::unix::net::UnixStream, result,
+    borrow::Cow, cmp::Ordering as StdOrdering, fs::File, io::Read, net::TcpStream, ops::Range,
+    os::unix::net::UnixStream, result, sync::Arc,
 };
 
 use crate::{
     cache::sqlite,
     client::stream::StreamWrapper,
     common::{
-        AlbumInfo, DynamicPlaylist, SongInfo, Stickers,
+        DynamicPlaylist, Stickers,
         dynamic_playlist::{Ordering, QueryLhs, Rule, StickerObjectType, StickerOperation},
         inode::INodeInfo,
     },
     player::PlaybackFlow,
-    utils,
+    server::{ManagedMpdError, config::MpdConfig},
+    utils::{self, get_standalone_config_path, strip_filename_linux},
 };
 
 use super::StickerSetMode;
@@ -42,6 +43,17 @@ fn cmp_options_nulls_last<T: Ord>(a: Option<&T>, b: Option<&T>) -> StdOrdering {
         (None, Some(_)) => StdOrdering::Greater,
         (None, None) => StdOrdering::Equal,
     }
+}
+
+fn cmp_vecs_nulls_last<T: Ord>(a: &Vec<T>, b: &Vec<T>, reverse: bool) -> StdOrdering {
+    let a_empty = a.is_empty();
+    let b_empty = b.is_empty();
+    if a_empty && !b_empty {
+        return StdOrdering::Greater;
+    } else if b_empty && !a_empty {
+        return StdOrdering::Less;
+    }
+    if reverse { b.cmp(a) } else { a.cmp(b) }
 }
 
 // Reverse comparison, but still putting nulls last
@@ -72,36 +84,32 @@ pub fn build_comparator(
                 // Determine the ordering for the current rule's field.
                 // Nulls are always sorted last as it wouldn't really make sense otherwise in
                 // the dynamic playlist/all songs view cases.
+                let date_a = song_a.date.as_deref().or(song_a.original_date.as_deref());
+                let date_b = song_b.date.as_deref().or(song_b.original_date.as_deref());
                 let res = match *ordering {
-                    Ordering::AscAlbumTitle => cmp_options_nulls_last(
-                        song_a.album.as_ref().map(|album: &AlbumInfo| &album.title),
-                        song_b.album.as_ref().map(|album: &AlbumInfo| &album.title),
-                    ),
-                    Ordering::DescAlbumTitle => reverse_cmp_options_nulls_last(
-                        song_a.album.as_ref().map(|album: &AlbumInfo| &album.title),
-                        song_b.album.as_ref().map(|album: &AlbumInfo| &album.title),
-                    ),
+                    Ordering::AscAlbumTitle => {
+                        cmp_options_nulls_last(song_a.album.as_ref(), song_b.album.as_ref())
+                    }
+                    Ordering::DescAlbumTitle => {
+                        reverse_cmp_options_nulls_last(song_a.album.as_ref(), song_b.album.as_ref())
+                    }
                     Ordering::Track => {
-                        let track_a = song_a.track.unwrap_or(i64::MAX);
-                        let track_b = song_b.track.unwrap_or(i64::MAX);
+                        let track_a = song_a.track.unwrap_or(u32::MAX);
+                        let track_b = song_b.track.unwrap_or(u32::MAX);
                         track_a.cmp(&track_b)
                     }
-                    Ordering::AscReleaseDate => cmp_options_nulls_last(
-                        song_a.release_date.as_ref(),
-                        song_b.release_date.as_ref(),
-                    ),
-                    Ordering::DescReleaseDate => reverse_cmp_options_nulls_last(
-                        song_a.release_date.as_ref(),
-                        song_b.release_date.as_ref(),
-                    ),
-                    Ordering::AscArtistTag => cmp_options_nulls_last(
-                        song_a.artist_tag.as_ref(),
-                        song_b.artist_tag.as_ref(),
-                    ),
-                    Ordering::DescArtistTag => reverse_cmp_options_nulls_last(
-                        song_a.artist_tag.as_ref(),
-                        song_b.artist_tag.as_ref(),
-                    ),
+                    Ordering::AscReleaseDate => {
+                        cmp_options_nulls_last(date_a.as_ref(), date_b.as_ref())
+                    }
+                    Ordering::DescReleaseDate => {
+                        reverse_cmp_options_nulls_last(date_a.as_ref(), date_b.as_ref())
+                    }
+                    Ordering::AscArtistTag => {
+                        cmp_vecs_nulls_last(&song_a.artists, &song_b.artists, false)
+                    }
+                    Ordering::DescArtistTag => {
+                        cmp_vecs_nulls_last(&song_a.artists, &song_b.artists, true)
+                    }
                     Ordering::AscRating => cmp_options_nulls_last(
                         stickers_a.rating.as_ref(),
                         stickers_b.rating.as_ref(),
@@ -110,13 +118,12 @@ pub fn build_comparator(
                         stickers_a.rating.as_ref(),
                         stickers_b.rating.as_ref(),
                     ),
-                    Ordering::AscLastModified => cmp_options_nulls_last(
-                        song_a.last_modified.as_ref(),
-                        song_b.last_modified.as_ref(),
-                    ),
+                    Ordering::AscLastModified => {
+                        cmp_options_nulls_last(song_a.last_mod.as_ref(), song_b.last_mod.as_ref())
+                    }
                     Ordering::DescLastModified => reverse_cmp_options_nulls_last(
-                        song_a.last_modified.as_ref(),
-                        song_b.last_modified.as_ref(),
+                        song_a.last_mod.as_ref(),
+                        song_b.last_mod.as_ref(),
                     ),
                     Ordering::AscPlayCount => cmp_options_nulls_last(
                         stickers_a.play_count.as_ref(),
@@ -152,6 +159,7 @@ pub fn build_comparator(
 #[derive(Debug)]
 pub enum Error {
     NoExist,
+    Server(ManagedMpdError),
     Mpd(MpdError),
     Image(image::error::ImageError),
     Internal,
@@ -168,15 +176,6 @@ pub type Result<T> = result::Result<T, Error>;
 
 pub type Responder<T> = OneShotSender<Result<T>>;
 
-/// maybe_download_image can either return a registered image bundle (ready for use)
-/// or, if newly downloaded from MPD, a raw bytes vector for processing. This is so
-/// that we can do said processing in a simple glib threadpool handled from the main
-/// thread & avoid blocking this one.
-pub enum ImageHandle {
-    Registered(utils::RegisteredImageBundle),
-    New(Vec<u8>), // image bytes in some format
-}
-
 /// The successor to BackgroundTask.
 pub enum Task {
     /// Connects to MPD. Credentials will be read from settings.
@@ -188,6 +187,7 @@ pub enum Task {
         Responder<()>,
     ),
     Ping(Responder<()>),
+    Stats(Responder<mpd::Stats>),
     /// Send a message to the inter-client channel
     SendMessage(
         /// Content
@@ -335,25 +335,30 @@ pub enum Task {
         Responder<Vec<PosIdChange>>,
     ),
     UpdateDb(Responder<u32>),
+    /// Count the number of songs in the database. This allows live progress
+    /// reports during DB updates.
+    GetSongCount(Responder<u32>),
     /// Get a song's embedded cover.
     /// Will try to download from MPD if one isn't already available locally.
     GetEmbeddedCover(
-        /// URI to song file
-        String,
-        /// Cache key to check before requesting. If None, will use the above URI.
-        Option<String>,
-        /// Full paths to high-resolution and low-resolution file, respectively
-        Responder<Option<ImageHandle>>,
+        /// Song
+        Arc<SongInfo>,
+        /// Nested Option to handle 3 outcomes:
+        /// - Some(Some(Vec)): newly downloaded data
+        /// - Sone(None): already in DB, skipped
+        /// - None: unavailable from MPD
+        Responder<Option<Option<Vec<u8>>>>,
     ),
     /// Get a song's folder cover (cover.jpg/png/webp in the same folder).
     /// Will try to download from MPD if one isn't already available locally.
     GetFolderCover(
-        /// URI to folder with trailing slash
-        String,
-        /// Cache key to check before requesting. If null, will use the above URI.
-        Option<String>,
-        /// Full paths to high-resolution and low-resolution file, respectively
-        Responder<Option<ImageHandle>>,
+        /// Song
+        Arc<SongInfo>,
+        /// Nested Option to handle 3 outcomes:
+        /// - Some(Some(Vec)): newly downloaded data
+        /// - Sone(None): already in DB, skipped
+        /// - None: unavailable from MPD
+        Responder<Option<Option<Vec<u8>>>>,
     ),
     /// Query distinct values of a tag, optionally grouped by another
     List(
@@ -362,7 +367,16 @@ pub enum Task {
         Option<&'static str>,
         Responder<GroupedValues>,
     ),
-    Find(Query<'static>, Window, Responder<Vec<SongInfo>>),
+    Find(
+        Query<'static>,
+        Window,
+        /// Optional list of tagtypes to limit to.
+        Option<Vec<&'static str>>,
+        Responder<Vec<SongInfo>>,
+    ),
+    /// Like Find, but returns the raw rust-mpd Song structs without parsing them
+    /// into SongInfos, allowing callers to access every tag/metadata field MPD returns.
+    FindRaw(Query<'static>, Window, Responder<Vec<mpd::song::Song>>),
     /// Batched version of Find.
     FindMultiple(
         Vec<(Query<'static>, Window)>,
@@ -383,11 +397,19 @@ pub enum Task {
     /// Append multiple URIs to the queue.
     /// This utilises commandlists for better efficiency.
     AddMultiple(Vec<String>, Responder<Vec<Id>>),
+    /// Append multiple URIs to the queue.
+    /// This utilises commandlists for better efficiency.
+    /// It also takes Arcs of SongInfos to avoid cloning strings.
+    AddMultipleArc(Vec<Arc<SongInfo>>, Responder<Vec<Id>>),
     /// Insert song at URI into queue at given position.
     Insert(String, usize, Responder<usize>),
     /// Insert multiple URIs into given position on queue.
     /// This utilises commandlists for better efficiency.
     InsertMultiple(Vec<String>, usize, Responder<Vec<usize>>),
+    /// Insert multiple URIs into given position on queue.
+    /// This utilises commandlists for better efficiency.
+    /// It also takes Arcs of SongInfos to avoid cloning strings.
+    InsertMultipleArc(Vec<Arc<SongInfo>>, usize, Responder<Vec<usize>>),
     FindAdd(Query<'static>, Responder<()>),
     // ClearTagTypes(Responder<()>),
     // EnableTagTypes(
@@ -456,11 +478,36 @@ impl Connection {
 
     pub fn connect(&mut self) -> Result<Version> {
         let settings = utils::settings_manager().child("client");
-        // eprintln!("Attempting connection...");
-
-        // self.state.set_connection_state(ConnectionState::Connecting);
-        let use_unix_socket = settings.boolean("mpd-use-unix-socket");
-        let mut client = if use_unix_socket {
+        let mut client = if settings.boolean("mpd-use-own-server") {
+            // Currently hardcoded to use a Unix socket in Standalone Mode without any password.
+            let config_path = get_standalone_config_path();
+            let mut file = File::open(&config_path)
+                .map_err(|_| Error::Server(ManagedMpdError::NotConfigured))?;
+            let mut txt = String::new();
+            file.read_to_string(&mut txt)
+                .map_err(|_| Error::Server(ManagedMpdError::Config))?;
+            let cfg = MpdConfig::try_from(txt.as_str())
+                .map_err(|_| Error::Server(ManagedMpdError::Config))?;
+            let path = cfg
+                .bind_to_address
+                .ok_or(Error::Server(ManagedMpdError::Config))?;
+            let client = None;
+            client.unwrap_or_else(|| {
+                if let Ok(resolved) = path.try_resolve() {
+                    UnixStream::connect(resolved)
+                        .map_err(|_| Error::Socket)
+                        .and_then(|s| {
+                            mpd::Client::new(StreamWrapper::new_unix(s)).map_err(Error::Mpd)
+                        })
+                } else {
+                    UnixStream::connect(path)
+                        .map_err(|_| Error::Socket)
+                        .and_then(|s| {
+                            mpd::Client::new(StreamWrapper::new_unix(s)).map_err(Error::Mpd)
+                        })
+                }
+            })?
+        } else if settings.boolean("mpd-use-unix-socket") {
             let path = settings.string("mpd-unix-socket");
             let path = path.as_str();
             eprintln!("Connecting to local socket {}", &path);
@@ -619,50 +666,31 @@ impl Connection {
     /// Downloads an image or returns an already existing image for a given uri
     /// Will resp with 2 image names (not full paths): (high res, thumb).
     /// Note to self: no prefix handling here because all images downloaded from MPD are album arts.
+    /// Nested Option to handle 3 outcomes:
+    /// - Some(Some(Vec)): newly downloaded data
+    /// - Sone(None): already in DB, skipped
+    /// - None: unavailable from MPD
     fn maybe_download_image<F>(
         &mut self,
-        example_uri: String, // Must be a full URI (not the truncated folder_uri) to avoid problems with remote connections
+        // Must be a full URI (not the truncated folder_uri) to avoid problems with remote connections
+        example_uri: &String,
         download_func: F,
-        register_key: Option<String>, // defaults to folder-level URI of the above example_uri
-        resp: Responder<Option<ImageHandle>>,
+        resp: Responder<Option<Option<Vec<u8>>>>,
     ) where
         F: Fn(&mut Client<StreamWrapper>, &String) -> MpdResult<Vec<u8>>,
     {
-        // `register_key` overrides the key used for DB lookup and registration.
-        // This lets us store a folder-level key even when the fetch URI is track-level.
-        // unwrap_or_else to avoid having to run strip_filename_linux when register_key.is_some().
-        let key = register_key.as_deref().unwrap_or(&example_uri);
-
-        // Always check with our DB first, as multiple calls may be spawned
-        // asynchronously when no cover was locally available.
-        // Only one of those calls should cause a download; other calls
-        // should start using the local cached version as soon as possible.
-        let hires = sqlite::find_image_by_key(key, None, false).expect("Sqlite DB error");
-        let thumb = sqlite::find_image_by_key(key, None, true).expect("Sqlite DB error");
-        // The above might return empty strings verbatim. Normally we wouldn't even reach this if the strings were empty,
-        // but there might be some race conditions when there are multiple distinct album tags in the same folder?
-        if hires.as_ref().is_some_and(|s| !s.is_empty())
-            && thumb.as_ref().is_some_and(|s| !s.is_empty())
+        if sqlite::has_image_by_key(example_uri.as_str(), None).expect("sqlite error")
+            || sqlite::has_image_by_key(strip_filename_linux(example_uri.as_str()), None)
+                .expect("sqlite error")
         {
-            let (hires, thumb) = (hires.unwrap(), thumb.unwrap());
-            let _ = resp.send(Ok(Some(ImageHandle::Registered(
-                utils::RegisteredImageBundle {
-                    hires: utils::RegisteredImage {
-                        name: hires,
-                        img: RefCell::new(None),
-                    },
-                    thumb: utils::RegisteredImage {
-                        name: thumb,
-                        img: RefCell::new(None),
-                    },
-                },
-            ))));
+            let _ = resp.send(Ok(Some(None)));
+            return;
         } else {
             // Not available locally => try to download
             self.respond_with_client(
                 |c| {
-                    match download_func(c, &example_uri) {
-                        Ok(bytes) => Ok(Some(ImageHandle::New(bytes))),
+                    match download_func(c, example_uri) {
+                        Ok(bytes) => Ok(Some(Some(bytes))),
                         Err(MpdError::Proto(ProtoError::NotPair)) => {
                             // Empty output. Treat as not available.
                             Ok(None)
@@ -958,6 +986,9 @@ impl Connection {
                     Task::Ping(resp) => {
                         self.respond_with_client(move |c| c.ping(), resp);
                     }
+                    Task::Stats(resp) => {
+                        self.respond_with_client(move |c| c.stats(), resp);
+                    }
                     Task::SendMessage(content, resp) => {
                         let wake_channel = self.wake_channel.clone();
                         self.respond_with_client(
@@ -1040,7 +1071,7 @@ impl Connection {
                         |c| {
                             c.songs(id).map(|mut songs| {
                                 if !songs.is_empty() {
-                                    let res = SongInfo::from(std::mem::take(&mut songs[0]));
+                                    let res = std::mem::take(&mut songs[0]);
                                     Some(res)
                                 } else {
                                     None
@@ -1109,9 +1140,8 @@ impl Connection {
                     Task::Seek(pos, resp) => self.respond_with_client(|c| c.rewind(pos), resp),
                     Task::GetQueue(window, resp) => self.respond_with_client(
                         |c| {
-                            c.queue(window).map(|mpd_songs| {
-                                mpd_songs.into_iter().map(SongInfo::from).collect()
-                            })
+                            c.queue(window)
+                                .map(|mpd_songs| mpd_songs.into_iter().collect())
                         },
                         resp,
                     ),
@@ -1119,37 +1149,66 @@ impl Connection {
                         self.respond_with_client(|c| c.changesposid(since, window), resp)
                     }
                     Task::UpdateDb(resp) => self.respond_with_client(|c| c.update(), resp),
-                    Task::GetEmbeddedCover(uri, cache_key, resp) => self.maybe_download_image(
-                        uri,
-                        |client, uri| client.readpicture(uri),
-                        cache_key,
-                        resp,
-                    ),
-                    Task::GetFolderCover(example_uri, cache_key, resp) => {
-                        self.maybe_download_image(
-                            example_uri,
-                            |client, uri| client.albumart(uri),
-                            cache_key, // Always store by example_uri
-                            resp,
-                        )
-                    }
-                    Task::List(term, query, groupby, resp) => {
-                        self.respond_with_client(|c| c.list(&term, &query, groupby), resp)
-                    }
-                    Task::Find(query, window, resp) => self.respond_with_client(
+                    Task::GetSongCount(resp) => self.respond_with_client(
+                        // Whole-library count using a catch-all filter
                         |c| {
-                            c.find(&query, window).map(|mpd_songs| {
-                                mpd_songs.into_iter().map(SongInfo::from).collect()
-                            })
+                            let mut q = Query::new();
+                            q.and(Term::Base, "");
+                            c.count(&q, None)
                         },
                         resp,
                     ),
+                    Task::GetEmbeddedCover(song, resp) => self.maybe_download_image(
+                        &song.file,
+                        |client, uri| client.readpicture(uri),
+                        resp,
+                    ),
+                    Task::GetFolderCover(song, resp) => self.maybe_download_image(
+                        &song.file,
+                        |client, uri| client.albumart(uri),
+                        resp,
+                    ),
+                    Task::List(term, query, groupby, resp) => {
+                        self.respond_with_client(|c| c.list(&term, &query, groupby), resp)
+                    }
+                    Task::Find(query, window, tagtypes, resp) => self.respond_with_client(
+                        |c| {
+                            let old_tagtypes: Option<Vec<String>> =
+                                if let Some(tagtypes) = tagtypes.as_ref() {
+                                    let old_tagtypes = Some(c.tagtypes()?);
+                                    c.tagtypes_clear()?;
+                                    if !tagtypes.is_empty() {
+                                        c.tagtypes_enable(tagtypes)?;
+                                    }
+                                    old_tagtypes
+                                } else {
+                                    None
+                                };
+                            let res = c.find(&query, window);
+                            if let Some(old_tagtypes) = old_tagtypes {
+                                if !tagtypes.as_ref().is_some_and(|tt| !tt.is_empty()) {
+                                    c.tagtypes_clear()?;
+                                }
+                                c.tagtypes_enable(
+                                    old_tagtypes
+                                        .iter()
+                                        .map(|s| s.as_str())
+                                        .collect::<Vec<&str>>()
+                                        .as_ref(),
+                                )?;
+                            }
+                            res
+                        },
+                        resp,
+                    ),
+                    Task::FindRaw(query, window, resp) => {
+                        self.respond_with_client(|c| c.find(&query, window), resp)
+                    }
                     Task::FindMultiple(queries_windows, tagtypes, resp) => self
                         .respond_with_client(
                             move |c| {
-                                c.find_multiple(&queries_windows, tagtypes.as_deref()).map(
-                                    |mpd_songs| mpd_songs.into_iter().map(SongInfo::from).collect(),
-                                )
+                                c.find_multiple(&queries_windows, tagtypes.as_deref())
+                                    .map(|mpd_songs| mpd_songs.into_iter().collect())
                             },
                             resp,
                         ),
@@ -1162,9 +1221,8 @@ impl Connection {
                     ),
                     Task::GetPlaylist(name, window, resp) => self.respond_with_client(
                         |c| {
-                            c.playlist(&name, window.clone()).map(|mpd_songs| {
-                                mpd_songs.into_iter().map(SongInfo::from).collect()
-                            })
+                            c.playlist(&name, window.clone())
+                                .map(|mpd_songs| mpd_songs.into_iter().collect())
                         },
                         resp,
                     ),
@@ -1172,12 +1230,26 @@ impl Connection {
                     Task::AddMultiple(uris, resp) => {
                         self.respond_with_client(|c| c.push_multiple(&uris), resp)
                     }
+                    Task::AddMultipleArc(songs, resp) => self.respond_with_client(
+                        |c| {
+                            let uris = songs.iter().map(|si| &si.file).collect::<Vec<&String>>();
+                            c.push_multiple(&uris)
+                        },
+                        resp,
+                    ),
                     Task::Insert(uri, pos, resp) => {
                         self.respond_with_client(|c| c.insert(&uri, pos), resp)
                     }
                     Task::InsertMultiple(uris, pos, resp) => {
                         self.respond_with_client(|c| c.insert_multiple(&uris, pos), resp)
                     }
+                    Task::InsertMultipleArc(songs, pos, resp) => self.respond_with_client(
+                        |c| {
+                            let uris = songs.iter().map(|si| &si.file).collect::<Vec<&String>>();
+                            c.insert_multiple(&uris, pos)
+                        },
+                        resp,
+                    ),
                     Task::FindAdd(query, resp) => {
                         self.respond_with_client(|c| c.findadd(&query), resp)
                     }
@@ -1229,7 +1301,18 @@ impl Connection {
                 (self.idle_sender.as_ref(), self.client.as_mut())
             {
                 // println!("Entering idle mode...");
-                let changes = client.wait(&[]).map_err(Error::Mpd)?;
+                let changes = match client.wait(&[]) {
+                    Ok(c) => c,
+                    Err(e) => {
+                        // E.g. EOF when the (managed) server was killed while we were idle,
+                        // or MPD dropping us after its idle timeout. Drop the client and keep
+                        // looping so this thread can still service queued Disconnect/Connect
+                        // tasks instead of dying and permanently wedging the wrapper.
+                        eprintln!("[bg] idle error: {e:?}; dropping client, continuing loop");
+                        self.client = None;
+                        continue;
+                    }
+                };
                 for change in changes.iter() {
                     match change {
                         Subsystem::Message => {

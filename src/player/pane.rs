@@ -198,14 +198,6 @@ mod imp {
                 .set(self.albumart_paintable.rotation_speed());
             let knob = self.vol_knob.get();
             ui_settings
-                .bind("vol-knob-unit", &knob, "use-dbfs")
-                .get_only()
-                .mapping(|v: &Variant, _| {
-                    Some((v.get::<String>().unwrap().as_str() == "decibels").to_value())
-                })
-                .build();
-
-            ui_settings
                 .bind("vol-knob-sensitivity", &knob, "sensitivity")
                 .mapping(|v: &Variant, _| Some(v.get::<f64>().unwrap().to_value()))
                 .build();
@@ -434,7 +426,9 @@ impl PlayerPane {
             player,
             move |_| {
                 glib::spawn_future_local(async move {
-                    player.cycle_replaygain().await;
+                    if let Err(e) = player.cycle_replaygain().await {
+                        dbg!(e);
+                    }
                 });
             }
         ));
@@ -558,7 +552,9 @@ impl PlayerPane {
                         None
                     };
                     glib::spawn_future_local(async move {
-                        player.rate_current_song(rating_opt).await;
+                        if let Err(e) = player.rate_current_song(rating_opt).await {
+                            dbg!(e);
+                        }
                     });
                 }
             ),
@@ -612,7 +608,9 @@ impl PlayerPane {
             move |_, row: &gtk::ListBoxRow| {
                 let idx = row.index();
                 glib::spawn_future_local(async move {
-                    player.seek_to_lyric_line(idx).await;
+                    if let Err(e) = player.seek_to_lyric_line(idx).await {
+                        dbg!(e);
+                    }
                 });
             }
         ));
@@ -738,7 +736,7 @@ impl PlayerPane {
                     if let Some(song) = player.current_song() {
                         btn.set_visible(false);
                         let res = cache
-                            .get_lyrics(song.get_info(), true, true, Some(&win))
+                            .get_lyrics(song.get_inner_arc(), true, true, Some(&win))
                             .await;
                         btn.set_visible(true);
                         match res {
@@ -891,12 +889,26 @@ impl PlayerPane {
             async move {
                 if let Some(song) = song {
                     this.imp().albumart.show_spinner();
-                    match cache.get_song_cover(song.get_info(), false).await {
-                        Ok(Some(tex)) => this.imp().albumart.show(&tex),
-                        Ok(None) => this.imp().albumart.clear(),
-                        Err(e) => {
-                            this.imp().albumart.clear();
-                            dbg!(e);
+                    let cover = cache.get_song_cover(song.get_inner_arc(), false).await;
+                    // Check again as the song may have changed while awaiting.
+                    // A slow fetch for the previous track could overwrite the new
+                    // track's artwork. Keyed on the album (comp_id) so we can avoid
+                    // flashing the spinner between tracks of the same album (and thus
+                    // cover).
+                    if this
+                        .imp()
+                        .player
+                        .upgrade()
+                        .and_then(|p| p.current_song())
+                        .is_some_and(|cur| cur.get_comp_id() == song.get_comp_id())
+                    {
+                        match cover {
+                            Ok(Some(tex)) => this.imp().albumart.show(&tex),
+                            Ok(None) => this.imp().albumart.clear(),
+                            Err(e) => {
+                                this.imp().albumart.clear();
+                                dbg!(e);
+                            }
                         }
                     }
                 } else {
@@ -914,7 +926,7 @@ impl PlayerPane {
         automatic_transition: bool,
     ) {
         self.imp().albumart_paintable.set_duration(
-            song.and_then(|song| song.get_info().duration)
+            song.and_then(|song| song.get_inner().duration)
                 .map_or(0.0, |duration| duration.as_secs_f64()),
         );
         if !cover_changed && automatic_transition {

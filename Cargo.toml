@@ -1,6 +1,6 @@
 [package]
 name = "euphonica"
-version = "0.99.7"
+version = "0.99.8"
 edition = "2024"
 
 [dev-dependencies]
@@ -12,7 +12,7 @@ chrono = "0.4.38"
 futures = "0.3.30"
 gettext-rs = { version = "0.7", features = ["gettext-system"] }
 image = { version = "0.25.1", features = ["webp"] }
-mpd = { git = "https://github.com/htkhiem/rust-mpd.git", rev = "218e1af6c44e08101b3c99f0df0fe1d10c3702b4", features = ["serde"] }
+mpd = { git = "https://github.com/htkhiem/rust-mpd.git", rev = "069d063e3194781bed2243bb83376d4da93453c9", features = ["serde"] }
 once_cell = "1.19.0"
 time = { version = "0.3.47", features = ["alloc", "formatting", "local-offset"] }
 reqwest = { version = "0.12.5", features = ["blocking", "json"] }
@@ -21,7 +21,7 @@ serde = "1.0.207"
 serde_json = "1.0.124"
 regex = "1.10.6"
 rustc-hash = "2.0.0"
-itertools = "0.13.0"
+itertools = ">=0.15"
 aho-corasick = "1.1.3"
 musicbrainz_rs = { version = "0.12", features = ["blocking"], default-features = false }
 mpris-server = "0.8.1"
@@ -31,8 +31,8 @@ idna = "1.0.0"     # CVE-2024-12242
 libc = "0.2.169"
 spectrum-analyzer = "=0.5.2"
 ashpd = "0.10.2"
-tokio = { version = "1", features = ["rt-multi-thread"] }
-pipewire = { version = ">=0.9", features = ["v0_3_44"] }
+tokio = { version = "1", features = ["rt-multi-thread", "time"] }
+pipewire = { version = ">=0.10.1", features = ["v0_3_44"] }
 duplicate = "2.0.0"
 ringbuffer = "0.15.0"
 rusqlite = { version = "0.37.0", features = ["time"] }
@@ -45,8 +45,9 @@ open = "5.3.2"
 resolve-path = "0.1.0"
 lru = "0.16.0"
 nohash-hasher = "0.2.0"
-libsecret = { version = "0.9", features = ["v0_21_2"] } 
+libsecret = { version = "0.9", features = ["v0_21_2"] }
 zbus = { version = "5.12.0", features = ["tokio"], default-features = false}
+search-provider = "0.13.0"
 derivative = "2.2.0"
 strum = "0.27.2"
 strum_macros = "0.27.2"
@@ -57,6 +58,7 @@ async-trait = "0.1.89"
 hsl = "0.1.1"
 webp = "0.3.1"
 quick-xml = "0.41.0"
+once-arc = "0.1.1"
 
 [dependencies.gtk]
 package = "gtk4"
@@ -82,3 +84,6 @@ debug = 1
 [profile.release]
 strip = true # Should reduce binary size on Linux
 lto = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+alsa = "0.12.1"

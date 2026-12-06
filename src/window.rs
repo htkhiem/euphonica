@@ -21,7 +21,8 @@
 use crate::{
     application::EuphonicaApplication,
     cache::CacheState,
-    client::{ClientState, ConnectionState, Result as ClientResult},
+    client::{ClientState, Result as ClientResult},
+    common::ConnectionState,
     common::{Album, Artist, INode, ThemeSelector, View, paintables::FadePaintable},
     library::{
         AlbumView, ArtistContentView, ArtistView, DynamicPlaylistEditorView, DynamicPlaylistView,
@@ -37,13 +38,12 @@ use glib::WeakRef;
 use gtk::{
     CssProvider, cairo, gdk,
     gio::{self, SimpleActionGroup},
-    glib::{self, BoxedAnyObject, SignalHandlerId, clone, closure_local},
+    glib::{self, SignalHandlerId, clone, closure_local},
     graphene, gsk,
 };
 use image::{DynamicImage, imageops::FilterType};
 use libblur::{FastBlurChannels, ThreadingPolicy, stack_blur};
-use mpd::Subsystem;
-use std::{cell::RefCell, ops::Deref, path::PathBuf, thread, time::Duration};
+use std::{cell::RefCell, path::PathBuf, thread, time::Duration};
 use std::{
     cell::{Cell, OnceCell},
     sync::{Arc, Mutex},
@@ -166,6 +166,8 @@ pub enum WindowMessage {
 }
 
 mod imp {
+    use crate::library::SongView;
+
     use super::*;
 
     #[derive(Debug, Default, Properties, gtk::CompositeTemplate)]
@@ -188,6 +190,8 @@ mod imp {
         pub artist_view: TemplateChild<ArtistView>,
         #[template_child]
         pub folder_view: TemplateChild<FolderView>,
+        #[template_child]
+        pub song_view: TemplateChild<SongView>,
         #[template_child]
         pub dyn_playlist_view: TemplateChild<DynamicPlaylistView>,
         #[template_child]
@@ -272,7 +276,6 @@ mod imp {
         // Signal handler IDs for disconnect on dispose
         pub settings_bg_blur_id: RefCell<Option<SignalHandlerId>>,
         pub settings_visualizer_id: RefCell<Option<SignalHandlerId>>,
-        pub client_state_idle_id: RefCell<Option<SignalHandlerId>>,
         pub client_state_conn_state_id: RefCell<Option<SignalHandlerId>>,
         pub player_cover_changed_id: RefCell<Option<SignalHandlerId>>,
         pub cover_signal_ids: RefCell<Option<(SignalHandlerId, SignalHandlerId)>>,
@@ -304,49 +307,54 @@ mod imp {
     impl ObjectImpl for EuphonicaWindow {
         fn dispose(&self) {
             // Disconnect all signal handlers registered on global/long-lived objects
+            let settings = settings_manager().child("ui");
             if let Some(id) = self.settings_bg_blur_id.take() {
-                let settings = settings_manager().child("ui");
+                // eprintln!("bg_blur");
                 settings.disconnect(id);
             }
             if let Some(id) = self.settings_visualizer_id.take() {
-                let settings = settings_manager().child("ui");
+                // eprintln!("visualizer");
                 settings.disconnect(id);
             }
             if let Some(client_state) = self.client_state.get() {
-                if let Some(id) = self.client_state_idle_id.take() {
-                    client_state.disconnect(id);
-                }
                 if let Some(id) = self.client_state_conn_state_id.take() {
+                    // eprintln!("conn_state");
                     client_state.disconnect(id);
                 }
                 if let Some(id) = self.client_state_pct_fg_id.take() {
+                    // eprintln!("pct_fg");
                     client_state.disconnect(id);
                 }
                 if let Some(id) = self.client_state_pct_bg_id.take() {
+                    // eprintln!("pct_bg");
                     client_state.disconnect(id);
                 }
                 if let Some(id) = self.client_state_n_fg_id.take() {
+                    // eprintln!("n_fg");
                     client_state.disconnect(id);
                 }
                 if let Some(id) = self.client_state_n_bg_id.take() {
+                    // eprintln!("n_bg");
                     client_state.disconnect(id);
                 }
             }
-            if let Some(id) = self.player_cover_changed_id.take()
-                && let Some(player) = self.player.upgrade()
-            {
-                player.disconnect(id);
+            if let Some(player) = self.player.upgrade() {
+                if let Some(id) = self.player_cover_changed_id.take() {
+                    // eprintln!("cover_changed");
+                    player.disconnect(id);
+                }
+                if let Some(id) = self.player_title_changed_id.take() {
+                    // eprintln!("title_changed");
+                    player.disconnect(id);
+                }
             }
+
             if let Some((set_id, cleared_id)) = self.cover_signal_ids.take()
                 && let Some(state) = self.cache_state.upgrade()
             {
+                // eprintln!("set, cleared");
                 state.disconnect(set_id);
                 state.disconnect(cleared_id);
-            }
-            if let Some(id) = self.player_title_changed_id.take()
-                && let Some(player) = self.player.upgrade()
-            {
-                player.disconnect(id);
             }
 
             // Remove display-level CSS provider
@@ -524,6 +532,7 @@ mod imp {
                 self.album_view.upcast_ref::<gtk::Widget>(),
                 self.artist_view.upcast_ref::<gtk::Widget>(),
                 self.folder_view.upcast_ref::<gtk::Widget>(),
+                self.song_view.upcast_ref::<gtk::Widget>(),
                 self.playlist_view.upcast_ref::<gtk::Widget>(),
                 self.dyn_playlist_view.upcast_ref::<gtk::Widget>(),
                 self.queue_view.upcast_ref::<gtk::Widget>(),
@@ -584,7 +593,7 @@ mod imp {
             let _ = self.sender_to_bg.set(sender_to_bg);
             let (sender_to_fg, fg_receiver) = async_channel::bounded::<WindowMessage>(1); // block background thread until sent
             let bg_handle = gio::spawn_blocking(move || {
-                let settings = settings_manager().child("ui");
+                let settings = utils::settings_manager().child("ui");
                 // Cached here to avoid having to load the same image multiple times
                 let mut curr_data: Option<DynamicImage> = None;
                 let mut curr_path: Option<PathBuf> = None;
@@ -1253,9 +1262,13 @@ impl EuphonicaWindow {
 
         // Construct all views first
         win.restore_window_state();
-        win.imp()
-            .queue_view
-            .setup(app.get_player(), app.get_cache(), &client_state, &win);
+        win.imp().queue_view.setup(
+            app.get_player(),
+            app.get_library(),
+            app.get_cache(),
+            &client_state,
+            &win,
+        );
         win.imp()
             .recent_view
             .setup(app.get_library(), app.get_player(), app.get_cache(), &win);
@@ -1270,7 +1283,10 @@ impl EuphonicaWindow {
             .setup(app.get_library(), app.get_cache(), &win);
         win.imp()
             .folder_view
-            .setup(app.get_library(), app.get_cache());
+            .setup(app.get_library(), app.get_cache(), &win);
+        win.imp()
+            .song_view
+            .setup(app.get_library(), app.get_cache(), &win);
         win.imp().dyn_playlist_view.setup(
             app.get_library(),
             app.get_cache(),
@@ -1351,21 +1367,6 @@ impl EuphonicaWindow {
 
         win.queue_new_background();
 
-        win.imp()
-            .client_state_idle_id
-            .replace(Some(client_state.connect_closure(
-                "idle",
-                false,
-                closure_local!(
-                    #[watch(rename_to = this)]
-                    win,
-                    move |_: ClientState, subsys: BoxedAnyObject| {
-                        if subsys.borrow::<Subsystem>().deref() == &Subsystem::Database {
-                            this.send_simple_toast("Database updated with changes", 3);
-                        }
-                    }
-                ),
-            )));
         win.handle_connection_state(client_state.connection_state());
         win.imp()
             .client_state_conn_state_id
@@ -1379,32 +1380,6 @@ impl EuphonicaWindow {
                     }
                 ),
             )));
-
-        win.imp()
-            .player_cover_changed_id
-            .replace(Some(player.connect_closure(
-                "cover-changed",
-                false,
-                closure_local!(
-                    #[watch(rename_to = this)]
-                    win,
-                    move |_: Player| {
-                        this.queue_new_background();
-                    }
-                ),
-            )));
-        win.handle_connection_state(client_state.connection_state());
-        *win.imp().client_state_conn_state_id.borrow_mut() =
-            Some(client_state.connect_notify_local(
-                Some("connection-state"),
-                clone!(
-                    #[weak(rename_to = this)]
-                    win,
-                    move |state: &ClientState, _| {
-                        this.handle_connection_state(state.connection_state());
-                    }
-                ),
-            ));
 
         win.imp()
             .player_cover_changed_id
@@ -1490,6 +1465,10 @@ impl EuphonicaWindow {
         self.imp().stack.get()
     }
 
+    pub fn get_sidebar(&self) -> Sidebar {
+        self.imp().sidebar.get()
+    }
+
     pub fn get_split_view(&self) -> adw::OverlaySplitView {
         self.imp().split_view.get()
     }
@@ -1511,6 +1490,20 @@ impl EuphonicaWindow {
         self.imp().toast_overlay.add_toast(toast);
     }
 
+    /// Shows a one-time toast pointing users to the row double-press setting.
+    /// Longer timeout than regular toasts since it needs a moment to digest.
+    pub fn maybe_show_double_press_toast(&self) {
+        let state = settings_manager().child("state");
+        if state.boolean("row-double-press-toast-shown") {
+            return;
+        }
+        let _ = state.set_boolean("row-double-press-toast-shown", true);
+        self.send_simple_toast(
+            &gettextrs::gettext("Control double-press behaviour in Preferences"),
+            6,
+        );
+    }
+
     fn update_window_title(&self, player: &Player) {
         let title = match (player.title(), player.artist()) {
             (Some(title), Some(artist)) => format!("{title} – {artist}"),
@@ -1520,7 +1513,7 @@ impl EuphonicaWindow {
         self.set_title(Some(&title));
     }
 
-    fn show_error_dialog(&self, heading: &str, body: &str, suggest_open_preferences: bool) {
+    pub fn show_error_dialog(&self, heading: &str, body: &str, suggest_open_preferences: bool) {
         // Show an alert ONLY IF the preferences dialog is not already open.
         if self.visible_dialog().is_none() {
             let diag = adw::AlertDialog::builder()
@@ -1635,6 +1628,9 @@ impl EuphonicaWindow {
                 "folders" => {
                     imp.folder_view.populate();
                 }
+                "songs" => {
+                    imp.song_view.populate();
+                }
                 "queue" => {
                     imp.queue_view.populate();
                 }
@@ -1657,6 +1653,9 @@ impl EuphonicaWindow {
                 }
                 "folders" => {
                     imp.folder_view.trigger_search();
+                }
+                "songs" => {
+                    imp.song_view.trigger_search();
                 }
                 "playlists" => {
                     imp.playlist_view.trigger_search();
@@ -1710,6 +1709,10 @@ impl EuphonicaWindow {
             imp.folder_view
                 .search_bar()
                 .set_key_capture_widget((curr_child == "folders").then_some(self));
+
+            imp.song_view
+                .search_bar()
+                .set_key_capture_widget((curr_child == "songs").then_some(self));
 
             imp.dyn_playlist_view
                 .search_bar()
@@ -1796,24 +1799,41 @@ impl EuphonicaWindow {
                     #[upgrade_or]
                     ClientResult::Ok(()),
                     async move {
-                        if let Some(path) = player
+                        // Remember which song we're resolving the cover for and
+                        // check again after the await: the fetch can outlive a
+                        // track change, and the background thread is last-wins,
+                        // so without this guard the previous track's artwork
+                        // could end up fading in.
+                        let song_uri: Option<String> =
+                            player.current_song().map(|s| s.get_uri().to_owned());
+                        let cover_path = player
                             .current_song_cover_path(true)
                             .await?
-                            .and_then(|path| if path.exists() { Some(path) } else { None })
-                        {
-                            let settings = settings_manager().child("ui");
-                            let config = BlurConfig {
-                                width: this.width() as u32,
-                                height: this.height() as u32,
-                                radius: settings.uint("bg-blur-radius"),
-                                is_dark: adw::StyleManager::default().is_dark(),
-                                fade: true, // new image, must fade
-                            };
-                            let _ =
-                                sender.send_blocking(WindowMessage::NewBackground(path, config));
-                        } else {
-                            let _ = sender.send_blocking(WindowMessage::ClearBackground);
-                            this.imp().push_tex(None, true);
+                            .and_then(|path| if path.exists() { Some(path) } else { None });
+                        let current_uri: Option<String> =
+                            player.current_song().map(|s| s.get_uri().to_owned());
+                        // Skip only if a *different* song is current now; if the
+                        // song was stopped (or wasn't playing yet) fall through so
+                        // the background still gets cleared.
+                        if !matches!(
+                            (song_uri.as_deref(), current_uri.as_deref()),
+                            (Some(old), Some(new)) if old != new
+                        ) {
+                            if let Some(path) = cover_path {
+                                let settings = settings_manager().child("ui");
+                                let config = BlurConfig {
+                                    width: this.width() as u32,
+                                    height: this.height() as u32,
+                                    radius: settings.uint("bg-blur-radius"),
+                                    is_dark: adw::StyleManager::default().is_dark(),
+                                    fade: true, // new image, must fade
+                                };
+                                let _ = sender
+                                    .send_blocking(WindowMessage::NewBackground(path, config));
+                            } else {
+                                let _ = sender.send_blocking(WindowMessage::ClearBackground);
+                                this.imp().push_tex(None, true);
+                            }
                         }
                         Ok(())
                     }
@@ -1872,6 +1892,9 @@ impl EuphonicaWindow {
         let view_folders_action = gio::ActionEntry::builder("view-folders")
             .activate(move |this: &Self, _, _| this.switch_to_view("folders"))
             .build();
+        let view_songs_action = gio::ActionEntry::builder("view-songs")
+            .activate(move |this: &Self, _, _| this.switch_to_view("songs"))
+            .build();
         let view_dyn_playlists_action = gio::ActionEntry::builder("view-dynamic-playlists")
             .activate(move |this: &Self, _, _| this.switch_to_view("dyn-playlists"))
             .build();
@@ -1907,6 +1930,7 @@ impl EuphonicaWindow {
             view_albums_action,
             view_artists_action,
             view_folders_action,
+            view_songs_action,
             view_dyn_playlists_action,
             view_playlists_action,
             view_queue_action,

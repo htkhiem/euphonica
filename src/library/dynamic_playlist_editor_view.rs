@@ -449,32 +449,33 @@ impl DynamicPlaylistEditorView {
         factory.connect_setup(clone!(
             #[weak]
             cache,
+            #[weak]
+            window,
+            #[weak]
+            library,
             move |_, list_item| {
                 let item = list_item
                     .downcast_ref::<ListItem>()
                     .expect("Needs to be ListItem");
-                let row = SongRow::new(Some(cache), None);
+                let row = SongRow::new(Some(cache), Some(&window), Some(&library));
                 item.property_expression("item")
                     .chain_property::<Song>("name")
                     .bind(&row, "name", gtk::Widget::NONE);
 
-                row.set_first_attrib_icon_name(Some("library-music-symbolic"));
                 item.property_expression("item")
                     .chain_property::<Song>("album")
                     .bind(&row, "first-attrib-text", gtk::Widget::NONE);
 
-                row.set_second_attrib_icon_name(Some("music-artist-symbolic"));
                 item.property_expression("item")
                     .chain_property::<Song>("artist")
                     .bind(&row, "second-attrib-text", gtk::Widget::NONE);
 
-                row.set_third_attrib_icon_name(Some("hourglass-symbolic"));
                 item.property_expression("item")
                     .chain_property::<Song>("duration")
                     .chain_closure::<String>(closure_local!(|_: Option<glib::Object>, dur: u64| {
                         format_secs_as_duration(dur as f64)
                     }))
-                    .bind(&row, "third-attrib-text", gtk::Widget::NONE);
+                    .bind(&row, "duration", gtk::Widget::NONE);
 
                 item.property_expression("item")
                     .chain_property::<Song>("quality-grade")
@@ -502,7 +503,7 @@ impl DynamicPlaylistEditorView {
                 .expect("The child has to be a `SongRow`.");
 
             // Within this binding fn is where the cached album art texture gets used.
-            child.on_bind(&item);
+            child.bind(&item);
         });
 
         // When row goes out of sight, unbind from item to allow reuse with another.
@@ -514,7 +515,7 @@ impl DynamicPlaylistEditorView {
                 .child()
                 .and_downcast::<SongRow>()
                 .expect("The child has to be a `SongRow`.");
-            child.on_unbind();
+            child.unbind();
         });
 
         // Set the factory of the list view

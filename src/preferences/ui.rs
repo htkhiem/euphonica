@@ -2,11 +2,16 @@ use adw::prelude::*;
 use adw::subclass::prelude::*;
 use gtk::{
     CompositeTemplate,
-    glib::{self, Value, Variant},
+    glib::{self, Value, Variant, clone},
 };
 
 use crate::{
-    common::{View, marquee::MarqueeWrapMode},
+    common::{
+        RowDoublePressAction, View,
+        list_models::{DualStringList, DualStringObject},
+        marquee::MarqueeWrapMode,
+    },
+    player::VolumeUnit,
     utils,
 };
 
@@ -20,6 +25,8 @@ mod imp {
         pub startup_view: TemplateChild<adw::ComboRow>,
         #[template_child]
         pub recent_playlists_count: TemplateChild<adw::SpinRow>,
+        #[template_child]
+        pub is_touchscreen: TemplateChild<adw::SwitchRow>,
         #[template_child]
         pub max_columns: TemplateChild<adw::SpinRow>,
         #[template_child]
@@ -36,6 +43,8 @@ mod imp {
         pub title_wrap_mode: TemplateChild<adw::ComboRow>,
         #[template_child]
         pub auto_scroll_to_playing: TemplateChild<adw::SwitchRow>,
+        #[template_child]
+        pub action_on_row_double_press: TemplateChild<adw::ComboRow>,
 
         #[template_child]
         pub use_album_art_as_bg: TemplateChild<adw::ExpanderRow>,
@@ -58,6 +67,11 @@ mod imp {
         pub artist_collapse_discography_albums: TemplateChild<adw::SwitchRow>,
         #[template_child]
         pub artist_sort_discography_years_asc: TemplateChild<adw::SwitchRow>,
+
+        #[template_child]
+        pub show_seek_btns: TemplateChild<adw::SwitchRow>,
+        #[template_child]
+        pub seek_increment: TemplateChild<adw::SpinRow>,
 
         #[template_child]
         pub use_visualizer: TemplateChild<adw::ExpanderRow>,
@@ -120,6 +134,7 @@ impl UIPreferences {
         let imp = self.imp();
         // Populate with current gsettings values
         let settings = utils::settings_manager();
+
         let player_settings = settings.child("player");
         let ui_settings = settings.child("ui");
         let state = settings.child("state");
@@ -147,6 +162,11 @@ impl UIPreferences {
         let recent_playlists_count = imp.recent_playlists_count.get();
         ui_settings
             .bind("recent-playlists-count", &recent_playlists_count, "value")
+            .build();
+
+        let is_touchscreen = imp.is_touchscreen.get();
+        ui_settings
+            .bind("is-touchscreen", &is_touchscreen, "active")
             .build();
 
         let max_columns = imp.max_columns.get();
@@ -211,6 +231,30 @@ impl UIPreferences {
         ui_settings
             .bind("auto-scroll-to-playing", &auto_scroll_to_playing, "active")
             .build();
+        let action_on_row_double_press = imp.action_on_row_double_press.get();
+        ui_settings
+            .bind(
+                "action-on-row-double-press",
+                &action_on_row_double_press,
+                "selected",
+            )
+            .mapping(|v: &Variant, _| {
+                Some(
+                    RowDoublePressAction::try_from(v.get::<String>().unwrap().as_str())
+                        .unwrap_or_default()
+                        .as_idx()
+                        .to_value(),
+                )
+            })
+            .set_mapping(|v: &Value, _| {
+                Some(
+                    RowDoublePressAction::try_from(v.get::<u32>().unwrap())
+                        .unwrap_or_default()
+                        .as_str()
+                        .into(),
+                )
+            })
+            .build();
         ui_settings
             .bind(
                 "artist-show-all-songs",
@@ -268,23 +312,67 @@ impl UIPreferences {
             .build();
 
         let vol_knob_unit = imp.vol_knob_unit.get();
+        let none = gettextrs::gettext("None");
+        let units = DualStringList::from_string_pairs(&[
+            ("%", &VolumeUnit::Percents.to_string()),
+            ("dBFS", &VolumeUnit::Decibels.to_string()),
+            (&none, &VolumeUnit::None.to_string()),
+        ]);
+        vol_knob_unit.set_model(Some(&units));
+        vol_knob_unit.set_expression(Some(&gtk::PropertyExpression::new(
+            DualStringObject::static_type(),
+            gtk::Expression::NONE,
+            "display",
+        )));
+        let unit_factory = gtk::SignalListItemFactory::new();
+        unit_factory.connect_setup(|_, item| {
+            let item = item.downcast_ref::<gtk::ListItem>().unwrap();
+            let label = gtk::Label::builder()
+                .ellipsize(gtk::pango::EllipsizeMode::End)
+                .width_chars(4)
+                .max_width_chars(8)
+                .xalign(0.0)
+                .build();
+            let container = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+            container.append(&label);
+            item.set_child(Some(&container));
+            item.property_expression("item")
+                .chain_property::<DualStringObject>("display")
+                .bind(&label, "label", gtk::Widget::NONE);
+        });
+        vol_knob_unit.set_factory(Some(&unit_factory));
+
         let vol_knob_sensitivity = imp.vol_knob_sensitivity.get();
         ui_settings
             .bind("vol-knob-unit", &vol_knob_unit, "selected")
-            .mapping(|v: &Variant, _| match v.get::<String>().unwrap().as_str() {
-                "percents" => Some(0.to_value()),
-                "decibels" => Some(1.to_value()),
-                _ => unreachable!(),
-            })
-            .set_mapping(|v: &Value, _| match v.get::<u32>().ok() {
-                Some(0) => Some("percents".to_variant()),
-                Some(1) => Some("decibels".to_variant()),
-                _ => unreachable!(),
-            })
+            .mapping(clone!(
+                #[strong]
+                units,
+                move |v: &Variant, _| Some(units.find(&v.get::<String>()?).to_value())
+            ))
+            .set_mapping(clone!(
+                #[strong]
+                units,
+                move |v: &Value, _| {
+                    Some(
+                        units
+                            .item(v.get::<u32>().ok()?)?
+                            .property::<String>("internal")
+                            .to_variant(),
+                    )
+                }
+            ))
             .build();
 
         ui_settings
             .bind("vol-knob-sensitivity", &vol_knob_sensitivity, "value")
+            .build();
+
+        ui_settings
+            .bind("show-seek-buttons", &imp.show_seek_btns.get(), "active")
+            .build();
+        player_settings
+            .bind("seek-increment", &imp.seek_increment.get(), "value")
             .build();
 
         ui_settings

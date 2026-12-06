@@ -1,8 +1,14 @@
+use std::sync::Arc;
+
 use asyncified::Asyncified;
-use gtk::gio::prelude::SettingsExt;
+use gtk::gio::prelude::*;
 
 use crate::{
-    common::{AlbumInfo, ArtistInfo, SongInfo},
+    common::{AlbumInfo, ArtistInfo},
+    meta_providers::{
+        base::{AlbumKey, ArtistKey},
+        the_audio_db::TheAudioDbWrapper,
+    },
     utils::settings_manager,
     window::EuphonicaWindow,
 };
@@ -38,8 +44,7 @@ impl MetadataChain {
     {
         let mut providers = Vec::new();
         let settings = settings_manager().child("metaprovider");
-        let keys = settings.value("order");
-        for key in keys.array_iter_str().unwrap().map(|k| k.to_owned()) {
+        for key in effective_provider_order() {
             let (name, provider) = get_provider(&key);
             providers.push((
                 name,
@@ -58,22 +63,23 @@ impl MetadataChain {
 
     pub async fn get_album_meta(
         &self,
-        key: AlbumInfo,
+        album: &AlbumInfo,
         mut existing: Option<models::AlbumMeta>,
         window: Option<&EuphonicaWindow>, // if given, will send error toasts
     ) -> Option<models::AlbumMeta> {
         // Clone once here then pass back n forth.
+        let mut key = AlbumKey::from(album);
         for (name, container) in self.providers.iter() {
-            let mut cloned_key = key.clone();
             let mut tries_left = self.max_tries;
+
             'retry: loop {
                 let (modified_key, res) = container
                     .call(move |provider| {
-                        let res = provider.get_album_meta(&mut cloned_key, existing);
-                        (cloned_key, res)
+                        let res = provider.get_album_meta(&mut key, existing);
+                        (key, res)
                     })
                     .await;
-                cloned_key = modified_key;
+                key = modified_key;
                 match res {
                     Ok(res) => {
                         existing = res;
@@ -104,21 +110,21 @@ impl MetadataChain {
 
     pub async fn get_artist_meta(
         &self,
-        key: ArtistInfo,
+        artist: &ArtistInfo,
         mut existing: Option<models::ArtistMeta>,
         window: Option<&EuphonicaWindow>,
     ) -> Option<models::ArtistMeta> {
         for (name, container) in self.providers.iter() {
             let mut tries_left = self.max_tries;
-            let mut cloned_key = key.clone();
+            let mut key = ArtistKey::from(artist);
             'retry: loop {
                 let (modified_key, res) = container
                     .call(move |provider| {
-                        let res = provider.get_artist_meta(&mut cloned_key, existing);
-                        (cloned_key, res)
+                        let res = provider.get_artist_meta(&mut key, existing);
+                        (key, res)
                     })
                     .await;
-                cloned_key = modified_key;
+                key = modified_key;
                 match res {
                     Ok(res) => {
                         existing = res;
@@ -149,7 +155,7 @@ impl MetadataChain {
 
     pub async fn get_lyrics(
         &self,
-        key: SongInfo,
+        key: Arc<mpd::Song>,
         window: Option<&EuphonicaWindow>,
     ) -> Option<models::Lyrics> {
         for (name, container) in self.providers.iter() {
@@ -195,6 +201,10 @@ impl MetadataChain {
     }
 }
 
+/// All known provider keys, matching the arms of `get_provider` below.
+/// Upon implementing a new provider, append its key here.
+pub const ALL_PROVIDER_KEYS: [&str; 4] = ["lastfm", "lrclib", "musicbrainz", "theaudiodb"];
+
 /// Convenience method to construct a metadata provider instance by key with the given priority.
 /// When implementing a new provider, you must manually add it to this function too.
 /// Returns a display-friendly name (for error toasts) and the provider struct itself
@@ -203,6 +213,27 @@ pub fn get_provider(key: &str) -> (&'static str, Box<dyn MetadataProvider>) {
         "musicbrainz" => ("MusicBrainz", Box::new(MusicBrainzWrapper::new())),
         "lastfm" => ("Last.fm", Box::new(LastfmWrapper::new())),
         "lrclib" => ("LRCLIB", Box::new(LrcLibWrapper::new())),
+        "theaudiodb" => ("TheAudioDB", Box::new(TheAudioDbWrapper::new())),
         _ => unimplemented!(),
     }
+}
+
+/// The effective provider order for this run: the user's stored `order`, with
+/// any known providers missing from it automatically appended at the end
+/// in the same order they appear in `ALL_PROVIDER_KEYS`. This allows new
+/// providers added in app updates to show up in existing installs' priority list.
+pub fn effective_provider_order() -> Vec<String> {
+    let settings = settings_manager().child("metaprovider");
+    let mut res: Vec<String> = settings
+        .strv("order")
+        .into_iter()
+        .map(|gs| gs.to_string())
+        .collect();
+    let mut new_providers: Vec<String> = ALL_PROVIDER_KEYS
+        .iter()
+        .filter(|k| !res.iter().any(|existing| existing.as_str() == **k))
+        .map(|name| name.to_string())
+        .collect();
+    res.append(&mut new_providers);
+    res
 }
