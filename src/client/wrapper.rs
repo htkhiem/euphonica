@@ -30,8 +30,7 @@ use uuid::Uuid;
 
 use crate::cache::sqlite;
 use crate::common::{
-    AlbumInfo, ArtistInfo, ConnectionState, DynamicPlaylist, artist::merge_name_only_artists,
-    split_genre_tag, tags,
+    AlbumInfo, ArtistInfo, ConnectionState, DynamicPlaylist, split_genre_tag, tags,
 };
 use crate::library::recommendations;
 use crate::utils::{APP_THREAD_POOL, settings_manager};
@@ -1117,10 +1116,10 @@ impl MpdWrapper {
 
                 (
                     album_infos_and_ratings,
-                    merge_name_only_artists(
-                        albumartists.into_values().collect(),
-                        MAX_EXAMPLE_ALBUMS_PER_ALBUMARTIST,
-                    ),
+                    albumartists
+                        .into_iter()
+                        .map(|p| p.1)
+                        .collect::<Vec<ArtistInfo>>(),
                 )
             })
             .unwrap()
@@ -1473,10 +1472,9 @@ impl MpdWrapper {
                         existing.insert_genres(&genres);
                     }
                 }
-                merge_name_only_artists(
-                    res.into_values().collect(),
-                    MAX_EXAMPLE_ALBUMS_PER_ALBUMARTIST,
-                )
+                res.into_iter()
+                    .map(|(_, info)| info)
+                    .collect::<Vec<ArtistInfo>>()
             })
             .unwrap()
             .await

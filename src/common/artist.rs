@@ -1,14 +1,13 @@
 use crate::common::tags;
 use crate::utils::mpd_args_to_string;
 use crate::utils::{ARTIST_DELIM_AUTOMATON, ARTIST_DELIM_EXCEPTION_AUTOMATON};
-use aho_corasick::Match;
 use gtk::glib;
 use gtk::prelude::*;
 use gtk::subclass::prelude::*;
 use mpd::Song as SongInfo;
 use mpd::search::Operation;
 use mpd::{Query, Term};
-use rustc_hash::{FxHashMap, FxHashSet};
+use rustc_hash::FxHashSet;
 use std::sync::Arc;
 
 /// Unlike Album, an Artist entity still keeps its own data.
@@ -75,11 +74,11 @@ impl ArtistInfo {
         } else {
             &mut song.artists
         });
-        for (i, (name, mbid)) in split_artist_tag(&names, &mbids).into_iter().enumerate() {
+        for (i, (name, mbid)) in split_artist_tag(names, mbids).into_iter().enumerate() {
             res.push(ArtistInfo {
-                name: name.to_owned(),
+                name,
                 sort_tag: sort_tags.get_mut(i).map(std::mem::take),
-                mbid: mbid.map(ToOwned::to_owned),
+                mbid,
                 genres: FxHashSet::default(),
                 example_uris: Vec::with_capacity(0),
                 is_composer: false,
@@ -111,11 +110,14 @@ impl ArtistInfo {
         } else {
             &song.artists
         };
-        for (i, (name, mbid)) in split_artist_tag(names, mbids).into_iter().enumerate() {
+        for (i, (name, mbid)) in split_artist_tag(names.clone(), mbids.clone())
+            .into_iter()
+            .enumerate()
+        {
             res.push(ArtistInfo {
-                name: name.to_owned(),
+                name,
                 sort_tag: sort_tags.get(i).map(ToOwned::to_owned),
-                mbid: mbid.map(ToOwned::to_owned),
+                mbid,
                 genres: FxHashSet::default(),
                 example_uris: Vec::with_capacity(0),
                 is_composer: false,
@@ -200,91 +202,31 @@ impl Default for ArtistInfo {
     }
 }
 
-/// Utility function to create a list of ArtistInfo objects from a MusicBrainz Artist tag.
-/// Can be used with AlbumArtist tag too, but NOT with with ArtistSort or AlbumArtistSort tags.
-/// Internally, we rely on two passes of the Aho-Corasick algorithm, with the first used to
-/// pick up "exceptions" and the second to locate delimiters.
-/// The "exceptions" pass is necessary due to some artist names having delimiter-like
-/// substrings. Examples: the ampersand (&) is a popular delimiter, but then Simon & Garfunkel
-/// exists; likewise, the forward slash (/) is sometimes also used, but what about AC/DC?
-pub fn parse_mb_artist_tag(input: &str) -> Vec<&str> {
-    let mut buffer: String = input.to_owned();
-    // println!("Original buffer len: {}", buffer.len());
-    if let (Some(exc_ac), Some(delim_ac)) = (
-        &*ARTIST_DELIM_EXCEPTION_AUTOMATON.read().unwrap(),
-        &*ARTIST_DELIM_AUTOMATON.read().unwrap(),
-    ) {
-        // Step 1: extract exceptions out first
-        // Keep each name's byte offset so exceptions can be put back in tag order.
-        let mut found_artists: Vec<(usize, &str)> = Vec::new();
-        for mat in exc_ac.find_iter(input) {
-            // Remove from buffer. Should now cause a reallocation since we are not
-            // using any extra storage.
-            let start = mat.start();
-            let end = mat.end();
-            if let Some(name) = input.get(start..end) {
-                found_artists.push((start, name));
-                let len = end - start;
-                buffer.replace_range(start..end, &" ".repeat(len));
-            }
-            // println!("Buffer is now: {buffer}");
-        }
-
-        // Step 2: split the remaining buffer. Here we again make use of the
-        // Aho-Corasick algorithm to find all delimiters.
-        let matched_delims = delim_ac.find_iter(&buffer).collect::<Vec<Match>>();
-        if matched_delims.is_empty() {
-            // In case no delimiter is found but there are artists detected by exception rules
-            // in the above pass, return those exceptions.
-            if !found_artists.is_empty() {
-                return found_artists.into_iter().map(|(_, name)| name).collect();
-            }
-            // Else return the whole string
-            vec![input]
-            // Incorrect outputs are due to unspecified delimiters.
-        } else {
-            // Take note to check for "blankness" using the buffer, but return slices
-            // of input, since buffer will go out of scope after this function concludes.
-            let first_range = 0..matched_delims[0].start();
-            if buffer
-                .get(first_range.clone())
-                .is_some_and(|substr| !substr.trim().is_empty())
-                && let Some(artist) = input.get(first_range).map(|name| name.trim())
-            {
-                found_artists.push((0, artist));
-            }
-            for i in 1..(matched_delims.len()) {
-                let between_range = matched_delims[i - 1].end()..matched_delims[i].start();
-                // println!("Between: `{between_range:?}`");
-                if buffer
-                    .get(between_range.clone())
-                    .is_some_and(|substr| !substr.trim().is_empty())
-                    && let Some(artist) = input.get(between_range.clone()).map(|name| name.trim())
-                {
-                    found_artists.push((between_range.start, artist));
-                }
-            }
-            let last_range = matched_delims.last().unwrap().end().min(buffer.len())..;
-            if !buffer[last_range.clone()].trim().is_empty() {
-                found_artists.push((last_range.start, input[last_range].trim()));
-            }
-            // MBIDs are paired with names by position, so the order must match the tag.
-            found_artists.sort_unstable_by_key(|(offset, _)| *offset);
-            found_artists.into_iter().map(|(_, name)| name).collect()
-        }
-    } else {
-        vec![input]
-    }
-}
-
-/// Individual MBIDs from an MBID tag. ID3v2.3 can't store several values in one frame,
+/// Individual MBIDs from MBID tag values. ID3v2.3 can't store several values in one frame,
 /// so taggers such as Picard join them with "/" (or ";"). MBIDs never contain either.
-fn split_mbids(mbids: &[String]) -> impl Iterator<Item = &str> {
+#[inline]
+fn split_mbids(mbids: Vec<String>) -> Vec<String> {
+    if mbids.iter().all(|mbid| {
+        !mbid.is_empty() && mbid.trim().len() == mbid.len() && !mbid.contains(['/', ';'])
+    }) {
+        return mbids;
+    }
     mbids
         .iter()
         .flat_map(|mbid| mbid.split(['/', ';']))
         .map(str::trim)
         .filter(|mbid| !mbid.is_empty())
+        .map(ToOwned::to_owned)
+        .collect()
+}
+
+/// Trim a string, reusing its allocation when there is nothing to trim.
+fn trim_owned(s: String) -> String {
+    if s.trim().len() == s.len() {
+        s
+    } else {
+        s.trim().to_owned()
+    }
 }
 
 /// Split artist tag values into individual names, each paired with its MusicBrainz ID
@@ -295,66 +237,70 @@ fn split_mbids(mbids: &[String]) -> impl Iterator<Item = &str> {
 /// whole. Otherwise the values are split on the configured delimiters, and MBIDs are
 /// attached only if the split gives exactly one name per MBID. Pairing them up anyway
 /// would give one artist's MBID to another artist's name.
-pub fn split_artist_tag<'a>(
-    names: &'a [String],
-    mbids: &'a [String],
-) -> Vec<(&'a str, Option<&'a str>)> {
-    let mbids: Vec<&str> = split_mbids(mbids).collect();
+///
+/// Splitting relies on two passes of the Aho-Corasick algorithm, the first to pick up
+/// "exceptions" and the second to locate delimiters. The exceptions pass is needed because
+/// some artist names contain delimiter-like substrings: the ampersand (&) is a popular
+/// delimiter, but then Simon & Garfunkel exists; likewise the forward slash (/), but AC/DC.
+///
+/// Takes ownership so that values which don't get split are moved rather than cloned.
+pub fn split_artist_tag(names: Vec<String>, mbids: Vec<String>) -> Vec<(String, Option<String>)> {
+    let mbids = split_mbids(mbids);
     if !mbids.is_empty() && names.len() == mbids.len() {
         return names
-            .iter()
-            .zip(mbids)
-            .map(|(name, mbid)| (name.trim(), Some(mbid)))
+            .into_iter()
+            .map(trim_owned)
+            .zip(mbids.into_iter().map(Some))
             .collect();
     }
-    let split: Vec<&str> = names.iter().flat_map(|s| parse_mb_artist_tag(s)).collect();
+
+    let mut split: Vec<String> = Vec::with_capacity(names.len());
+    let exc_guard = ARTIST_DELIM_EXCEPTION_AUTOMATON.read().unwrap();
+    let delim_guard = ARTIST_DELIM_AUTOMATON.read().unwrap();
+    for input in names {
+        let Some(delim_ac) = delim_guard.as_ref() else {
+            split.push(trim_owned(input));
+            continue;
+        };
+        // Step 1: blank out exceptions in a scratch copy so their delimiter-like parts
+        // aren't matched below. Replacement uses the same byte length, preserving offsets.
+        let mut buffer: Option<String> = None;
+        if let Some(exc_ac) = exc_guard.as_ref() {
+            for mat in exc_ac.find_iter(&input) {
+                buffer
+                    .get_or_insert_with(|| input.clone())
+                    .replace_range(mat.range(), &" ".repeat(mat.len()));
+            }
+        }
+        let haystack = buffer.as_deref().unwrap_or(&input);
+
+        // Step 2: split the original string at delimiter positions found outside exceptions.
+        // Splitting directly in left-to-right order preserves tag order for MBID pairing.
+        let mut delims = delim_ac.find_iter(haystack).peekable();
+        if delims.peek().is_none() {
+            // Nothing to split: move the original string through without cloning.
+            split.push(trim_owned(input));
+            continue;
+        }
+        let mut seg_start = 0;
+        for delim in delims {
+            let seg = input[seg_start..delim.start()].trim();
+            if !seg.is_empty() {
+                split.push(seg.to_owned());
+            }
+            seg_start = delim.end();
+        }
+        let tail = input[seg_start..].trim();
+        if !tail.is_empty() {
+            split.push(tail.to_owned());
+        }
+    }
+
     if split.len() == mbids.len() {
         split.into_iter().zip(mbids.into_iter().map(Some)).collect()
     } else {
         split.into_iter().map(|name| (name, None)).collect()
     }
-}
-
-/// Fold artists that have no MBID into the artist of the same name that has one, so an
-/// artist whose MBID is missing from some tracks (or from some formats, as MPD doesn't
-/// read it from every one) is listed once. A name carried by several MBIDs belongs to
-/// several distinct artists, so name-only entries for it are left alone.
-pub fn merge_name_only_artists(
-    artists: Vec<ArtistInfo>,
-    max_example_uris: usize,
-) -> Vec<ArtistInfo> {
-    // Name -> index of the only artist with an MBID under that name (None if several).
-    let mut by_name: FxHashMap<String, Option<usize>> = FxHashMap::default();
-    for (i, artist) in artists.iter().enumerate() {
-        if artist.mbid.is_some() {
-            by_name
-                .entry(artist.name.clone())
-                .and_modify(|idx| *idx = None)
-                .or_insert(Some(i));
-        }
-    }
-
-    let mut slots: Vec<Option<ArtistInfo>> = artists.into_iter().map(Some).collect();
-    for i in 0..slots.len() {
-        let target = match &slots[i] {
-            Some(artist) if artist.mbid.is_none() => by_name.get(&artist.name).copied().flatten(),
-            _ => None,
-        };
-        if let Some(target) = target {
-            let artist = slots[i].take().unwrap();
-            let existing = slots[target].as_mut().unwrap();
-            existing.genres.extend(artist.genres);
-            for uri in artist.example_uris {
-                if existing.example_uris.len() >= max_example_uris {
-                    break;
-                }
-                if !existing.example_uris.contains(&uri) {
-                    existing.example_uris.push(uri);
-                }
-            }
-        }
-    }
-    slots.into_iter().flatten().collect()
 }
 
 mod imp {
@@ -451,8 +397,8 @@ impl Artist {
         self.get_inner().get_comp_id()
     }
 
-    /// Checks whether this Artist would be parsed from a given mpd::Song; in other words, a membership check
-    /// without having to fully parse Artist objects, avoiding most mem allocs.
+    /// Check the song's MBID tags directly for an identified artist. Name-only artists
+    /// match by parsed name among credits without a paired MBID.
     pub fn is_in_song(&self, song: &mpd::song::Song, as_albumartist: bool) -> bool {
         let mbids = if as_albumartist {
             &song.albumartist_mbids
@@ -465,21 +411,16 @@ impl Artist {
             &song.artists
         };
         if let Some(this_mbid) = self.get_mbid() {
-            // MBIDs are unique, so when the song has any, trust them over names.
-            let mut song_mbids = split_mbids(mbids).peekable();
-            if song_mbids.peek().is_some() {
-                return song_mbids.any(|mbid| mbid == this_mbid);
-            }
+            // An MBID is a fixed-length UUID with no "/" or ";", so a substring hit is an
+            // exact match, including inside values that ID3v2.3 taggers joined together.
+            return !this_mbid.is_empty() && mbids.iter().any(|mbid| mbid.contains(this_mbid));
         }
-        let this_comp_id = self.get_comp_id();
-        split_artist_tag(names, mbids)
-            .into_iter()
-            .any(|(name, mbid)| match mbid {
-                Some(mbid) => mbid == this_comp_id,
-                // Credits without an MBID match by name, so an artist that
-                // merge_name_only_artists folded in still finds these songs.
-                None => name == self.get_name(),
-            })
+        // Artists without an MBID match by name, among the credits not paired with one.
+        let this_name = self.get_name();
+        names.iter().any(|name| name.contains(this_name))
+            && split_artist_tag(names.clone(), mbids.clone())
+                .into_iter()
+                .any(|(name, mbid)| mbid.is_none() && name == this_name)
     }
 }
 
@@ -508,107 +449,122 @@ mod tests {
         values.iter().map(|s| s.to_string()).collect()
     }
 
-    fn artist(name: &str, mbid: Option<&str>, uri: &str) -> ArtistInfo {
-        ArtistInfo {
+    fn split(names: &[&str], mbids: &[&str]) -> Vec<(String, Option<String>)> {
+        split_artist_tag(strings(names), strings(mbids))
+    }
+
+    fn pairs(expected: &[(&str, Option<&str>)]) -> Vec<(String, Option<String>)> {
+        expected
+            .iter()
+            .map(|(name, mbid)| (name.to_string(), mbid.map(ToOwned::to_owned)))
+            .collect()
+    }
+
+    fn artist(name: &str, mbid: Option<&str>) -> Artist {
+        Artist::from(ArtistInfo {
             name: name.to_owned(),
             mbid: mbid.map(ToOwned::to_owned),
-            example_uris: vec![uri.to_owned()],
             ..Default::default()
-        }
+        })
     }
 
     #[test]
-    fn test_parse_keeps_tag_order_around_exceptions() {
+    fn test_split_keeps_tag_order_around_exceptions() {
         assert_eq!(
-            parse_mb_artist_tag("Kai Rivers & Simon & Garfunkel"),
-            vec!["Kai Rivers", "Simon & Garfunkel"]
+            split(&["Kai Rivers & Simon & Garfunkel"], &[]),
+            pairs(&[("Kai Rivers", None), ("Simon & Garfunkel", None)])
+        );
+        assert_eq!(
+            split(&["Simon & Garfunkel Live"], &[]),
+            pairs(&[("Simon & Garfunkel Live", None)])
+        );
+        assert_eq!(
+            split(&["Simon & Garfunkel Live feat. Kai Rivers"], &["sg", "kai"]),
+            pairs(&[
+                ("Simon & Garfunkel Live", Some("sg")),
+                ("Kai Rivers", Some("kai")),
+            ])
+        );
+    }
+
+    #[test]
+    fn test_split_leaves_unsplit_names_alone() {
+        assert_eq!(split(&[" Low Tide "], &[]), pairs(&[("Low Tide", None)]));
+        assert_eq!(
+            split(&["Simon & Garfunkel"], &[]),
+            pairs(&[("Simon & Garfunkel", None)])
         );
     }
 
     #[test]
     fn test_split_keeps_value_whole_with_one_mbid_per_value() {
-        let names = strings(&["Nova, The Band"]);
-        let mbids = strings(&["nova"]);
         assert_eq!(
-            split_artist_tag(&names, &mbids),
-            vec![("Nova, The Band", Some("nova"))]
+            split(&["Nova, The Band"], &["nova"]),
+            pairs(&[("Nova, The Band", Some("nova"))])
+        );
+    }
+
+    #[test]
+    fn test_split_trims_and_ignores_blank_mbid_values() {
+        assert_eq!(
+            split(&["Nova, The Band"], &["  nova  ", " ", ""]),
+            pairs(&[("Nova, The Band", Some("nova"))])
+        );
+        assert_eq!(
+            split(&["Kai Rivers & Low Tide"], &[" "]),
+            pairs(&[("Kai Rivers", None), ("Low Tide", None)])
         );
     }
 
     #[test]
     fn test_split_pairs_mbids_when_counts_match() {
-        let names = strings(&["Kai Rivers & Low Tide"]);
-        let mbids = strings(&["kai", "low"]);
         assert_eq!(
-            split_artist_tag(&names, &mbids),
-            vec![("Kai Rivers", Some("kai")), ("Low Tide", Some("low"))]
+            split(&["Kai Rivers & Low Tide"], &["kai", "low"]),
+            pairs(&[("Kai Rivers", Some("kai")), ("Low Tide", Some("low"))])
+        );
+    }
+
+    #[test]
+    fn test_split_handles_joined_id3v23_mbids() {
+        assert_eq!(
+            split(&["Kai Rivers & Low Tide"], &["kai/low"]),
+            pairs(&[("Kai Rivers", Some("kai")), ("Low Tide", Some("low"))])
         );
     }
 
     #[test]
     fn test_split_drops_mbids_when_counts_differ() {
         // "Nova, The Band" is one artist, but the comma splits it in two.
-        let names = strings(&["Nova, The Band & Kai Rivers"]);
-        let mbids = strings(&["nova", "kai"]);
         assert_eq!(
-            split_artist_tag(&names, &mbids),
-            vec![("Nova", None), ("The Band", None), ("Kai Rivers", None)]
+            split(&["Nova, The Band & Kai Rivers"], &["nova", "kai"]),
+            pairs(&[("Nova", None), ("The Band", None), ("Kai Rivers", None)])
         );
     }
 
     #[test]
-    fn test_split_handles_joined_id3v23_mbids() {
-        let names = strings(&["Kai Rivers & Low Tide"]);
-        let mbids = strings(&["kai/low"]);
-        assert_eq!(
-            split_artist_tag(&names, &mbids),
-            vec![("Kai Rivers", Some("kai")), ("Low Tide", Some("low"))]
-        );
-    }
-
-    #[test]
-    fn test_is_in_song_trusts_mbids_over_names() {
-        let mut collab = SongInfo::default();
-        collab.albumartists = strings(&["Nova, The Band & John Smith"]);
-        collab.albumartist_mbids = strings(&["nova", "smith-2"]);
-        // The name doesn't survive the split, but the MBID is on the song.
-        let nova = Artist::from(artist("Nova, The Band", Some("nova"), "a"));
-        assert!(nova.is_in_song(&collab, true));
-        // A different artist with the same name isn't credited here.
-        let other_smith = Artist::from(artist("John Smith", Some("smith-1"), "b"));
-        assert!(!other_smith.is_in_song(&collab, true));
-        // Without MBIDs on the song, fall back to the name.
+    fn test_is_in_song_matches_mbid_artists_by_mbid_only() {
+        let kai = "aaaaaaaa-0000-4000-8000-000000000002";
+        let low = "aaaaaaaa-0000-4000-8000-000000000006";
+        let mut joined = SongInfo::default();
+        joined.albumartists = strings(&["Kai Rivers & Low Tide"]);
+        joined.albumartist_mbids = vec![format!("{kai}/{low}")];
+        assert!(artist("Low Tide", Some(low)).is_in_song(&joined, true));
+        // A same-named artist with another MBID isn't credited here.
+        let other = "bbbbbbbb-0000-4000-8000-000000000006";
+        assert!(!artist("Low Tide", Some(other)).is_in_song(&joined, true));
+        // Nor is an MBID artist matched by name on a song without MBIDs.
         let mut untagged = SongInfo::default();
-        untagged.albumartists = strings(&["John Smith"]);
-        assert!(other_smith.is_in_song(&untagged, true));
+        untagged.albumartists = strings(&["Low Tide"]);
+        assert!(!artist("Low Tide", Some(low)).is_in_song(&untagged, true));
+        assert!(artist("Low Tide", None).is_in_song(&untagged, true));
+        assert!(!artist("Low Tide", None).is_in_song(&joined, true));
     }
 
     #[test]
-    fn test_merge_folds_name_only_artist_into_mbid_artist() {
-        let merged = merge_name_only_artists(
-            vec![
-                artist("Kai Rivers", None, "b"),
-                artist("Kai Rivers", Some("kai"), "a"),
-                artist("Low Tide", None, "c"),
-            ],
-            3,
-        );
-        assert_eq!(merged.len(), 2);
-        assert_eq!(merged[0].get_mbid(), Some("kai"));
-        assert_eq!(merged[0].example_uris, vec!["a", "b"]);
-        assert_eq!(merged[1].name, "Low Tide");
-    }
-
-    #[test]
-    fn test_merge_leaves_ambiguous_names_alone() {
-        let merged = merge_name_only_artists(
-            vec![
-                artist("John Smith", Some("one"), "a"),
-                artist("John Smith", Some("two"), "b"),
-                artist("John Smith", None, "c"),
-            ],
-            3,
-        );
-        assert_eq!(merged.len(), 3);
+    fn test_is_in_song_ignores_an_empty_mbid() {
+        let mut song = SongInfo::default();
+        song.artists = strings(&["Kai Rivers"]);
+        song.artist_mbids = strings(&["aaaaaaaa-0000-4000-8000-000000000002"]);
+        assert!(!artist("Kai Rivers", Some("")).is_in_song(&song, false));
     }
 }
