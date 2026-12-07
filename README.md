@@ -34,7 +34,7 @@ It exists to sate my need for something that's got the bling and the features to
 - Performant album art fetching & display (LRU-cached to both cut down on disk reads and RAM usage).
 - Volume knob with dBFS readout support ('cuz why not?).
 - `ncmpcpp`-inspired keyboard shortcuts.
-- MPD passwords are securely stored in your user's login keyring.
+- MPD passwords and metadata provider API keys are securely stored in your user's login keyring.
 - Commands are bundled into lists for efficient MPD-side processing where possible.
 
 ## Screenshots

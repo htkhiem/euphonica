@@ -18,14 +18,11 @@ use mpd::status::AudioFormat;
 
 use crate::{
     application::EuphonicaApplication,
-    client::{
-        ClientState,
-        password::{get_mpd_password_async, set_mpd_password},
-        state::StickersSupportLevel,
-    },
+    client::{ClientState, state::StickersSupportLevel},
     common::ConnectionState,
     player::{FftStatus, Player},
     preferences::Preferences,
+    secrets::{SecretKind, get_secret_async, set_secret},
     server::{Resampler, SoxrPreset, config::MpdConfig},
     utils::{self, get_standalone_config_path, settings_manager},
 };
@@ -1016,7 +1013,7 @@ impl ClientPreferences {
 
         let password_field = imp.mpd_password.get();
         glib::spawn_future_local(async move {
-            match get_mpd_password_async().await {
+            match get_secret_async(SecretKind::MpdPassword).await {
                 Ok(maybe_password) => {
                     // At startup the password entry is disabled with a tooltip stating that
                     // the credential store is not available.
@@ -1128,33 +1125,27 @@ impl ClientPreferences {
                     let _ = conn_settings.set_uint("mpd-port", port);
                 }
 
-                let password_val = this.imp().mpd_password.text();
-                let password_available = this.imp().mpd_password.is_sensitive();
+                // Only touch the credential store if it was there to be read at startup,
+                // else we would be clearing the password with an empty entry row.
+                if this.imp().mpd_password.is_sensitive() {
+                    let password_val = this.imp().mpd_password.text();
+                    let password: Option<&str> = if password_val.is_empty() {
+                        None
+                    } else {
+                        Some(password_val.as_str())
+                    };
+                    if let Err(msg) = set_secret(SecretKind::MpdPassword, password) {
+                        eprintln!("Failed to save MPD password: {msg}");
+                        return;
+                    }
+                }
+
                 glib::spawn_future_local(clone!(
                     #[weak]
                     app,
                     async move {
-                        if !password_available {
-                            if let Err(e) = app.refresh().await {
-                                eprintln!("MPD reconnect failed: {e:?}");
-                            }
-                            return;
-                        }
-
-                        let password: Option<&str> = if password_val.is_empty() {
-                            None
-                        } else {
-                            Some(password_val.as_str())
-                        };
-                        match set_mpd_password(password).await {
-                            Ok(()) => {
-                                if let Err(e) = app.refresh().await {
-                                    eprintln!("MPD reconnect failed: {e:?}");
-                                }
-                            }
-                            Err(msg) => {
-                                eprintln!("Failed to save MPD password: {msg}");
-                            }
+                        if let Err(e) = app.refresh().await {
+                            eprintln!("MPD reconnect failed: {e:?}");
                         }
                     }
                 ));

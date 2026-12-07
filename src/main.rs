@@ -29,6 +29,7 @@ mod onboarding;
 mod player;
 mod preferences;
 mod search_provider;
+mod secrets;
 mod server;
 mod settings;
 mod sidebar;

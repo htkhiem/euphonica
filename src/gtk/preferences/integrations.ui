@@ -75,7 +75,9 @@
         <child>
           <object class="AdwEntryRow" id="lastfm_key">
             <property name="title" translatable="true">API key</property>
+            <property name="show-apply-button">true</property>
             <property name="sensitive">false</property>
+            <property name="tooltip-text" translatable="true">Default credential store is not available</property>
           </object>
         </child>
         <child>
@@ -111,6 +113,9 @@
         <child>
           <object class="AdwEntryRow" id="the_audio_db_key">
             <property name="title" translatable="true">API key</property>
+            <property name="show-apply-button">true</property>
+            <property name="sensitive">false</property>
+            <property name="tooltip-text" translatable="true">Default credential store is not available</property>
           </object>
         </child>
         <child>

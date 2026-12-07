@@ -3,7 +3,6 @@ use chrono::{DateTime, Duration, Local};
 mod connection;
 mod stream;
 
-pub mod password;
 pub mod state;
 pub mod wrapper;
 

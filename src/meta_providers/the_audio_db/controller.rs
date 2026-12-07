@@ -1,6 +1,10 @@
 use std::time::SystemTime;
 
-use crate::{config::APPLICATION_USER_AGENT, utils::meta_provider_settings};
+use crate::{
+    config::APPLICATION_USER_AGENT,
+    secrets::{SecretKind, get_secret},
+    utils::meta_provider_settings,
+};
 use gtk::prelude::*;
 use reqwest::{
     Error,
@@ -82,6 +86,30 @@ impl<'a> Action<'a> {
     }
 }
 
+/// Read TheAudioDB API key from the credential store.
+///
+/// Returns None both when no key has been configured and when the credential store
+/// could not be reached, since neither case leaves us able to make a request. These
+/// providers always run on their own thread, so blocking on the lookup is fine.
+fn get_api_key() -> Option<String> {
+    // Live tests take the key straight from the environment so they never have to
+    // touch the developer's keyring.
+    #[cfg(test)]
+    {
+        if let Some(key) = std::env::var("TADB_API_KEY").ok().filter(|k| !k.is_empty()) {
+            return Some(key);
+        }
+    }
+
+    match get_secret(SecretKind::TheAudioDbApiKey) {
+        Ok(maybe_key) => maybe_key.filter(|key| !key.is_empty()),
+        Err(e) => {
+            println!("[TheAudioDB] Unable to read the API key from the credential store: {e}");
+            None
+        }
+    }
+}
+
 pub struct TheAudioDbWrapper {
     client: Client,
     last_request_time: SystemTime,
@@ -92,11 +120,8 @@ impl TheAudioDbWrapper {
     /// user hasn't specified an API key.
     fn prepare_request(&self, action: Action) -> Option<RequestBuilder> {
         let settings = meta_provider_settings(PROVIDER_KEY);
-        let api_key = settings.string("api-key").to_string();
         let version = settings.enum_("api-version");
-        if api_key.is_empty() {
-            return None;
-        }
+        let api_key = get_api_key()?;
         let mut res = self
             .client
             .get(action.url(version, &api_key))
@@ -400,7 +425,8 @@ mod tests {
 
     /// Returns the manually-provided TheAudioDB API key for live tests, or None
     /// if the `TADB_API_KEY` environment variable is not set. Provide the key yourself
-    /// when you wanna run these tests.
+    /// when you wanna run these tests. In test builds `get_api_key` reads the same
+    /// variable, so the key never has to be written anywhere.
     /// Hard dependency for all tests defined after this function.
     fn live_api_key() -> Option<String> {
         std::env::var("TADB_API_KEY").ok().filter(|k| !k.is_empty())
@@ -409,16 +435,12 @@ mod tests {
     #[test]
     #[ignore]
     fn live_v1_artist_lookup() {
-        let api_key = match live_api_key() {
-            Some(key) => key,
-            None => {
-                println!("TADB_API_KEY not set, skipping live test");
-                return;
-            }
-        };
+        if live_api_key().is_none() {
+            println!("TADB_API_KEY not set, skipping live test");
+            return;
+        }
         let settings = meta_provider_settings(PROVIDER_KEY);
         settings.set_boolean("enabled", true).unwrap();
-        settings.set_string("api-key", &api_key).unwrap();
         settings.set_enum("api-version", 1).unwrap();
         let mut provider = TheAudioDbWrapper::new();
         let mut key = ArtistKey {
@@ -439,16 +461,12 @@ mod tests {
     #[test]
     #[ignore]
     fn live_v1_album_search() {
-        let api_key = match live_api_key() {
-            Some(key) => key,
-            None => {
-                println!("TADB_API_KEY not set, skipping live test");
-                return;
-            }
-        };
+        if live_api_key().is_none() {
+            println!("TADB_API_KEY not set, skipping live test");
+            return;
+        }
         let settings = meta_provider_settings(PROVIDER_KEY);
         settings.set_boolean("enabled", true).unwrap();
-        settings.set_string("api-key", &api_key).unwrap();
         settings.set_enum("api-version", 1).unwrap();
         let mut provider = TheAudioDbWrapper::new();
         let mut key = AlbumKey {
