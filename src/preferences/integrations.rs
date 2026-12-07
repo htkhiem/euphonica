@@ -1,12 +1,16 @@
 use adw::prelude::*;
 use adw::subclass::prelude::*;
+use gtk::glib::clone;
 use gtk::{CompositeTemplate, glib};
 use std::cell::OnceCell;
 use std::rc::Rc;
 
 use crate::{
-    application::update_xdg_background_request, cache::Cache,
-    meta_providers::effective_provider_order, utils,
+    application::update_xdg_background_request,
+    cache::Cache,
+    meta_providers::effective_provider_order,
+    secrets::{SecretKind, get_secret_async, set_secret},
+    utils,
 };
 
 use super::ProviderRow;
@@ -86,6 +90,48 @@ impl Default for IntegrationsPreferences {
     }
 }
 
+/// Wire an API key row up to the credential store.
+///
+/// Secrets cannot be bound to a widget the way GSettings keys can, so instead the row is
+/// filled in once the credential store answers and written back when the user confirms it
+/// (Enter or the apply button). Rows start out insensitive with a tooltip saying that the
+/// credential store is unavailable, and only become editable once we know it can be
+/// reached.
+fn bind_api_key_row(row: adw::EntryRow, kind: SecretKind) {
+    row.set_show_apply_button(true);
+    glib::spawn_future_local(clone!(
+        #[weak]
+        row,
+        async move {
+            match get_secret_async(kind).await {
+                Ok(maybe_key) => {
+                    row.set_sensitive(true);
+                    row.set_tooltip_text(None);
+                    if let Some(key) = maybe_key {
+                        row.set_text(&key);
+                    }
+                }
+                Err(e) => {
+                    dbg!(e);
+                }
+            }
+        }
+    ));
+    row.connect_apply(move |row| {
+        let key = row.text();
+        glib::spawn_future_local(async move {
+            let key: Option<&str> = if key.is_empty() {
+                None
+            } else {
+                Some(key.as_str())
+            };
+            if let Err(e) = set_secret(kind, key).await {
+                dbg!(e);
+            }
+        });
+    });
+}
+
 impl IntegrationsPreferences {
     pub fn setup(&self, cache: Rc<Cache>) {
         let _ = self.imp().cache.set(cache);
@@ -159,7 +205,7 @@ impl IntegrationsPreferences {
         let lastfm_download_album_art = imp.lastfm_download_album_art.get();
         // let lastfm_download_artist_avatar = imp.lastfm_download_artist_avatar.get();
 
-        lastfm_settings.bind("api-key", &lastfm_key, "text").build();
+        bind_api_key_row(lastfm_key, SecretKind::LastfmApiKey);
 
         lastfm_settings
             .bind("download-album-art", &lastfm_download_album_art, "active")
@@ -189,7 +235,7 @@ impl IntegrationsPreferences {
         let tada_download_album_art = imp.the_audio_db_download_album_art.get();
         let tada_download_artist_avatar = imp.the_audio_db_download_artist_avatar.get();
 
-        tada_settings.bind("api-key", &tada_key, "text").build();
+        bind_api_key_row(tada_key, SecretKind::TheAudioDbApiKey);
 
         let enum_val = tada_settings.enum_("api-version");
         tada_api_version.set_selected((enum_val - 1).max(0) as u32);

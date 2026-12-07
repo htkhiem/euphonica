@@ -36,12 +36,10 @@ mod imp {
     use mpd::Subsystem;
 
     use crate::{
-        client::{
-            ClientState,
-            password::{get_mpd_password_async, set_mpd_password},
-        },
+        client::ClientState,
         common::ConnectionState,
         preferences::{AudioOutputs, StatusIconState, set_status_icon},
+        secrets::{SecretKind, get_secret_async, set_secret},
         server::config::{MpdConfig, OutputConfig},
         utils::{get_standalone_config_path, tokio_runtime},
     };
@@ -528,7 +526,7 @@ mod imp {
                 .build();
             let password_field = self.mpd_password.get();
             glib::spawn_future_local(async move {
-                match get_mpd_password_async().await {
+                match get_secret_async(SecretKind::MpdPassword).await {
                     Ok(maybe_password) => {
                         // At startup the password entry is disabled with a tooltip stating that
                         // the credential store is not available.
@@ -556,7 +554,7 @@ mod imp {
                                 } else {
                                     Some(password.as_str())
                                 };
-                                let _ = set_mpd_password(password).await;
+                                let _ = set_secret(SecretKind::MpdPassword, password).await;
                             }
                         }
                     ));

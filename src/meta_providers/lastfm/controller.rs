@@ -16,11 +16,27 @@ use crate::{
         base::{AlbumKey, ArtistKey},
         lastfm::models::LastfmErrorResponse,
     },
+    secrets::{SecretKind, get_secret},
     utils::meta_provider_settings,
 };
 use mpd::song::Song as SongInfo;
 
 pub const API_ROOT: &str = "http://ws.audioscrobbler.com/2.0";
+
+/// Read the Last.fm API key from the credential store.
+///
+/// Returns None both when no key has been configured and when the credential store
+/// could not be reached, since neither case leaves us able to make a request. These
+/// providers always run on their own thread, so blocking on the lookup is fine.
+fn get_api_key() -> Option<String> {
+    match get_secret(SecretKind::LastfmApiKey) {
+        Ok(maybe_key) => maybe_key.filter(|key| !key.is_empty()),
+        Err(e) => {
+            println!("[Last.fm] Unable to read the API key from the credential store: {e}");
+            None
+        }
+    }
+}
 
 pub struct LastfmWrapper {
     client: Client,
@@ -43,10 +59,8 @@ impl MetadataProvider for LastfmWrapper {
     ) -> MetadataResult<Option<models::AlbumMeta>> {
         if meta_provider_settings(PROVIDER_KEY).boolean("enabled") {
             // get_lastfm will only return Some(resp) if status code is 200
-            let settings = meta_provider_settings(PROVIDER_KEY);
-            let api_key = settings.string("api-key").to_string();
-            // Return None if there is no API key specified.
-            if !api_key.is_empty() {
+            // Bail out if there is no API key specified.
+            if let Some(api_key) = get_api_key() {
                 let mut params: Vec<(&str, &str)> = Vec::new();
                 if let Some(id) = key.mbid.as_ref() {
                     params.push(("mbid", id));
@@ -141,10 +155,8 @@ impl MetadataProvider for LastfmWrapper {
     ) -> MetadataResult<Option<models::ArtistMeta>> {
         if meta_provider_settings(PROVIDER_KEY).boolean("enabled") {
             // get_lastfm will only return Some(resp) if status code is 200
-            let settings = meta_provider_settings(PROVIDER_KEY);
-            let api_key = settings.string("api-key").to_string();
-            // Return None if there is no API key specified.
-            if !api_key.is_empty() {
+            // Bail out if there is no API key specified.
+            if let Some(api_key) = get_api_key() {
                 let mut params: Vec<(&str, &str)> = Vec::new();
                 if let Some(id) = key.mbid.as_ref() {
                     params.push(("mbid", id));

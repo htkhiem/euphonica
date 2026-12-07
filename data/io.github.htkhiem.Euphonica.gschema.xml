@@ -268,6 +268,9 @@
 		<key name="enabled" type="b">
 			<default>false</default>
 		</key>
+		<!-- Legacy: the API key now lives in the credential store (see src/secrets.rs).
+		     This key is only kept around so existing plaintext keys can be migrated out
+		     of dconf at startup, and should always be empty afterwards. -->
 		<key name="api-key" type="s">
 			<default>''</default>
 		</key>
@@ -307,6 +310,9 @@
 		<key name="enabled" type="b">
 			<default>false</default>
 		</key>
+		<!-- Legacy: the API key now lives in the credential store (see src/secrets.rs).
+		     This key is only kept around so existing plaintext keys can be migrated out
+		     of dconf at startup, and should always be empty afterwards. -->
 		<key name="api-key" type="s">
 			<default>''</default>
 			<summary>TheAudioDB API key</summary>
