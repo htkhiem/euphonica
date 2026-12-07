@@ -1,6 +1,7 @@
 use crate::common::tags;
 use crate::utils::mpd_args_to_string;
 use crate::utils::{ARTIST_DELIM_AUTOMATON, ARTIST_DELIM_EXCEPTION_AUTOMATON};
+use aho_corasick::{AhoCorasick, Input, Match};
 use gtk::glib;
 use gtk::prelude::*;
 use gtk::subclass::prelude::*;
@@ -229,6 +230,27 @@ fn trim_owned(s: String) -> String {
     }
 }
 
+/// Search only the gaps between protected names. Each match is a byte range
+/// in the original tag, even when an exception contains multibyte characters.
+fn artist_delimiters<'a>(
+    input: &'a str,
+    delimiters: &'a AhoCorasick,
+    exceptions: Option<&'a AhoCorasick>,
+) -> impl Iterator<Item = Match> + 'a {
+    let protected = exceptions
+        .into_iter()
+        .flat_map(move |ac| ac.find_iter(input));
+    let mut start = 0;
+    protected
+        .map(|m| m.range())
+        .chain(std::iter::once(input.len()..input.len()))
+        .flat_map(move |range| {
+            let gap = start..range.start;
+            start = range.end;
+            delimiters.find_iter(Input::new(input).span(gap))
+        })
+}
+
 /// Split artist tag values into individual names, each paired with its MusicBrainz ID
 /// when that pairing is unambiguous.
 ///
@@ -262,33 +284,17 @@ pub fn split_artist_tag(names: Vec<String>, mbids: Vec<String>) -> Vec<(String, 
             split.push(trim_owned(input));
             continue;
         };
-        // Step 1: blank out exceptions in a scratch copy so their delimiter-like parts
-        // aren't matched below. Replacement uses the same byte length, preserving offsets.
-        let mut buffer: Option<String> = None;
-        if let Some(exc_ac) = exc_guard.as_ref() {
-            for mat in exc_ac.find_iter(&input) {
-                buffer
-                    .get_or_insert_with(|| input.clone())
-                    .replace_range(mat.range(), &" ".repeat(mat.len()));
-            }
-        }
-        let haystack = buffer.as_deref().unwrap_or(&input);
-
-        // Step 2: split the original string at delimiter positions found outside exceptions.
-        // Splitting directly in left-to-right order preserves tag order for MBID pairing.
-        let mut delims = delim_ac.find_iter(haystack).peekable();
-        if delims.peek().is_none() {
-            // Nothing to split: move the original string through without cloning.
-            split.push(trim_owned(input));
-            continue;
-        }
         let mut seg_start = 0;
-        for delim in delims {
+        for delim in artist_delimiters(&input, delim_ac, exc_guard.as_ref()) {
             let seg = input[seg_start..delim.start()].trim();
             if !seg.is_empty() {
                 split.push(seg.to_owned());
             }
             seg_start = delim.end();
+        }
+        if seg_start == 0 {
+            split.push(trim_owned(input));
+            continue;
         }
         let tail = input[seg_start..].trim();
         if !tail.is_empty() {
@@ -466,6 +472,22 @@ mod tests {
             mbid: mbid.map(ToOwned::to_owned),
             ..Default::default()
         })
+    }
+
+    #[test]
+    fn delimiters_cannot_match_inside_or_across_an_exception() {
+        let exceptions = AhoCorasick::new(["Björk", "AC/DC"]).unwrap();
+        let delims = AhoCorasick::new([" "]).unwrap();
+        let ranges: Vec<_> = artist_delimiters("Björk Guest", &delims, Some(&exceptions))
+            .map(|m| m.range())
+            .collect();
+        assert_eq!(ranges, vec!["Björk".len().."Björk ".len()]);
+        let delims = AhoCorasick::new([" X "]).unwrap();
+        assert!(
+            artist_delimiters("AC/DCX Guest", &delims, Some(&exceptions))
+                .next()
+                .is_none()
+        );
     }
 
     #[test]
