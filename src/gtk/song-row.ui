@@ -124,6 +124,7 @@
                   <object class="GtkLabel" id="second_attrib_text">
                     <property name="ellipsize">end</property>
                     <property name="visible">false</property>
+                    <property name="margin-end">6</property>
                   </object>
                 </child>
               </object>
