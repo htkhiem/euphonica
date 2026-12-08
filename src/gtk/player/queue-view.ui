@@ -99,9 +99,10 @@
                           </object>
                         </child>
                         <child>
-                          <object class="GtkButton" id="clear_queue">
+                          <object class="AdwSplitButton" id="clear_queue">
                             <property name="icon-name">brush-symbolic</property>
                             <property name="tooltip-text" translatable="true">Clear the queue</property>
+                            <property name="menu-model">clear_queue_menu</property>
                             <property name="sensitive">false</property>
                             <style>
                               <class name="destructive-action"/>
@@ -200,6 +201,12 @@
         </property>
       </object>
     </child>
+    <menu id="clear_queue_menu">
+      <item>
+        <attribute name="label" translatable="true">Clear queue except current song</attribute>
+        <attribute name="action">queue-view.clear-except-current</attribute>
+      </item>
+    </menu>
     <menu id="edit_menu_model">
       <item>
         <attribute name="label" translatable="true">Clear rating</attribute>

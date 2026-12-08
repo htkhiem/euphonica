@@ -326,6 +326,7 @@ pub enum Task {
     // DeleteAtId(Id, Responder<()>),
     DeleteAtPos(u32, Responder<()>),
     ClearQueue(Responder<()>),
+    ClearQueueExceptCurrent(Responder<()>),
     Seek(f64, Responder<()>),
     GetQueue(Window, Responder<Vec<SongInfo>>),
     GetQueueChanges(
@@ -1137,6 +1138,24 @@ impl Connection {
                         .respond_with_client(|c| c.shift(Id(from_id), &to_pos.to_string()), resp),
                     Task::DeleteAtPos(p, resp) => self.respond_with_client(|c| c.delete(p), resp),
                     Task::ClearQueue(resp) => self.respond_with_client(|c| c.clear(), resp),
+                    Task::ClearQueueExceptCurrent(resp) => self.respond_with_client(
+                        |c| {
+                            let status = c.status()?;
+                            if let Some(song) = status.song {
+                                let pos = song.pos;
+                                if pos + 1 < status.queue_len {
+                                    c.delete((pos + 1)..)?;
+                                }
+                                if pos > 0 {
+                                    c.delete(..pos)?;
+                                }
+                            } else {
+                                c.clear()?;
+                            }
+                            Ok(())
+                        },
+                        resp,
+                    ),
                     Task::Seek(pos, resp) => self.respond_with_client(|c| c.rewind(pos), resp),
                     Task::GetQueue(window, resp) => self.respond_with_client(
                         |c| {

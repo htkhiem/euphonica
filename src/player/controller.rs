@@ -1914,6 +1914,11 @@ impl Player {
         Ok(())
     }
 
+    pub async fn clear_queue_except_current(&self) -> ClientResult<()> {
+        self.client()?.clear_queue_except_current().await?;
+        self.update_queue().await
+    }
+
     pub async fn pause(&self) -> ClientResult<()> {
         self.client()?.pause(true).await
     }
