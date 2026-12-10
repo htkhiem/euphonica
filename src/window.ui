@@ -30,135 +30,6 @@
         <setter object="player_bar" property="layout">0</setter>
       </object>
     </child>
-    <object class="GtkPopover" id="pending_tasks_popover">
-      <property name="has-arrow">true</property>
-      <property name="name">pending_tasks_popover</property>
-      <property name="child">
-        <object class="GtkBox">
-          <style>
-            <class name="padding-6"/>
-          </style>
-          <property name="orientation">1</property>
-          <child>
-            <object class="GtkLabel">
-              <style>
-                <class name="heading"/>
-              </style>
-              <property name="label" translatable="true">Foreground tasks</property>
-            </object>
-          </child>
-          <child>
-            <object class="GtkStack" id="pending_fg_stack">
-              <child>
-                <object class="GtkStackPage">
-                  <property name="name">idle</property>
-                  <property name="child">
-                    <object class="GtkLabel">
-                      <style>
-                        <class name="dimmed"/>
-                      </style>
-                      <property name="label" translatable="true">Idle</property>
-                    </object>
-                  </property>
-                </object>
-              </child>
-              <child>
-                <object class="GtkStackPage">
-                  <property name="name">pending</property>
-                  <property name="child">
-                    <object class="GtkBox">
-                      <property name="hexpand">true</property>
-                      <child>
-                        <object class="GtkProgressBar" id="fg_progress">
-                          <property name="margin-top">5</property>
-                        </object>
-                      </child>
-                      <child>
-                        <object class="GtkSeparator">
-                          <style>
-                            <class name="spacer"/>
-                          </style>
-                        </object>
-                      </child>
-                      <child>
-                        <object class="GtkLabel" id="fg_task_count">
-                          <property name="label">0/0</property>
-                          <style>
-                            <class name="caption"/>
-                          </style>
-                        </object>
-                      </child>
-                    </object>
-                  </property>
-                </object>
-              </child>
-            </object>
-          </child>
-          <child>
-            <object class="GtkSeparator">
-              <style>
-                <class name="spacer"/>
-              </style>
-            </object>
-          </child>
-          <child>
-            <object class="GtkLabel">
-              <style>
-                <class name="heading"/>
-              </style>
-              <property name="label" translatable="true">Background tasks</property>
-            </object>
-          </child>
-          <child>
-            <object class="GtkStack" id="pending_bg_stack">
-              <child>
-                <object class="GtkStackPage">
-                  <property name="name">idle</property>
-                  <property name="child">
-                    <object class="GtkLabel">
-                      <style>
-                        <class name="dimmed"/>
-                      </style>
-                      <property name="label" translatable="true">Idle</property>
-                    </object>
-                  </property>
-                </object>
-              </child>
-              <child>
-                <object class="GtkStackPage">
-                  <property name="name">pending</property>
-                  <property name="child">
-                    <object class="GtkBox">
-                      <property name="hexpand">true</property>
-                      <child>
-                        <object class="GtkProgressBar" id="bg_progress">
-                          <property name="margin-top">5</property>
-                        </object>
-                      </child>
-                      <child>
-                        <object class="GtkSeparator">
-                          <style>
-                            <class name="spacer"/>
-                          </style>
-                        </object>
-                      </child>
-                      <child>
-                        <object class="GtkLabel" id="bg_task_count">
-                          <property name="label">0/0</property>
-                          <style>
-                            <class name="caption"/>
-                          </style>
-                        </object>
-                      </child>
-                    </object>
-                  </property>
-                </object>
-              </child>
-            </object>
-          </child>
-        </object>
-      </property>
-    </object>
     <property name="content">
       <object class="GtkBox" id="content">
         <property name="halign">fill</property>
@@ -178,7 +49,7 @@
                       <object class="AdwToolbarView">
                         <child type="top">
                           <object class="AdwHeaderBar">
-                            <child type="start">
+                            <!-- <child type="start">
                               <object class="GtkMenuButton" id="pending_tasks_btn">
                                 <child>
                                   <object class="AdwSpinner"/>
@@ -189,10 +60,15 @@
                                 <property name="visible">false</property>
                                 <property name="popover">pending_tasks_popover</property>
                               </object>
-                            </child>
+                            </child> -->
                             <property name="title-widget">
-                              <object class="AdwWindowTitle" id="title">
-                                <property name="title">Euphonica</property>
+                              <object class="GtkImage" id="icon">
+                                <property name="icon-name">io.github.htkhiem.Euphonica-symbolic</property>
+                                <property name="pixel-size">16</property>
+                                <style>
+                                  <!-- Dim when connection state is not Connected -->
+                                  <class name="dimmed"/>
+                                </style>
                               </object>
                             </property>
                             <child type="end">
@@ -207,7 +83,7 @@
                         </child>
                         <property name="content">
                           <object class="EuphonicaSidebar" id="sidebar">
-													</object>
+                          </object>
                         </property>
                       </object>
                     </property>
@@ -226,7 +102,7 @@
                             <property name="name">recent</property>
                             <property name="child">
                               <object class="EuphonicaRecentView" id="recent_view">
-															</object>
+                              </object>
                             </property>
                           </object>
                         </child>
@@ -236,7 +112,7 @@
                             <property name="name">albums</property>
                             <property name="child">
                               <object class="EuphonicaAlbumView" id="album_view">
-															</object>
+                              </object>
                             </property>
                           </object>
                         </child>
@@ -246,7 +122,7 @@
                             <property name="name">artists</property>
                             <property name="child">
                               <object class="EuphonicaArtistView" id="artist_view">
-															</object>
+                              </object>
                             </property>
                           </object>
                         </child>
@@ -256,7 +132,7 @@
                             <property name="name">folders</property>
                             <property name="child">
                               <object class="EuphonicaFolderView" id="folder_view">
-															</object>
+                              </object>
                             </property>
                           </object>
                         </child>
@@ -266,7 +142,7 @@
                             <property name="name">songs</property>
                             <property name="child">
                               <object class="EuphonicaSongView" id="song_view">
-															</object>
+                              </object>
                             </property>
                           </object>
                         </child>
@@ -276,17 +152,17 @@
                             <property name="name">dyn-playlists</property>
                             <property name="child">
                               <object class="EuphonicaDynamicPlaylistView" id="dyn_playlist_view">
-															</object>
+                              </object>
                             </property>
                           </object>
                         </child>
-												<child>
+                        <child>
                           <object class="GtkStackPage">
                             <property name="title" translatable="true">Playlists</property>
                             <property name="name">playlists</property>
                             <property name="child">
                               <object class="EuphonicaPlaylistView" id="playlist_view">
-															</object>
+                              </object>
                             </property>
                           </object>
                         </child>
@@ -296,7 +172,7 @@
                             <property name="name">queue</property>
                             <property name="child">
                               <object class="EuphonicaQueueView" id="queue_view">
-															</object>
+                              </object>
                             </property>
                           </object>
                         </child>
@@ -322,10 +198,138 @@
       </object>
     </property>
   </template>
+  <object class="GtkBox" id="pending_tasks">
+    <style>
+      <class name="padding-6"/>
+    </style>
+    <property name="orientation">1</property>
+    <child>
+      <object class="GtkLabel">
+        <style>
+          <class name="heading"/>
+        </style>
+        <property name="label" translatable="true">Foreground tasks</property>
+      </object>
+    </child>
+    <child>
+      <object class="GtkStack" id="pending_fg_stack">
+        <child>
+          <object class="GtkStackPage">
+            <property name="name">idle</property>
+            <property name="child">
+              <object class="GtkLabel">
+                <style>
+                  <class name="dimmed"/>
+                </style>
+                <property name="label" translatable="true">Idle</property>
+              </object>
+            </property>
+          </object>
+        </child>
+        <child>
+          <object class="GtkStackPage">
+            <property name="name">pending</property>
+            <property name="child">
+              <object class="GtkBox">
+                <property name="hexpand">true</property>
+                <child>
+                  <object class="GtkProgressBar" id="fg_progress">
+                    <property name="margin-top">5</property>
+                  </object>
+                </child>
+                <child>
+                  <object class="GtkSeparator">
+                    <style>
+                      <class name="spacer"/>
+                    </style>
+                  </object>
+                </child>
+                <child>
+                  <object class="GtkLabel" id="fg_task_count">
+                    <property name="label">0/0</property>
+                    <style>
+                      <class name="caption"/>
+                    </style>
+                  </object>
+                </child>
+              </object>
+            </property>
+          </object>
+        </child>
+      </object>
+    </child>
+    <child>
+      <object class="GtkSeparator">
+        <style>
+          <class name="spacer"/>
+        </style>
+      </object>
+    </child>
+    <child>
+      <object class="GtkLabel">
+        <style>
+          <class name="heading"/>
+        </style>
+        <property name="label" translatable="true">Background tasks</property>
+      </object>
+    </child>
+    <child>
+      <object class="GtkStack" id="pending_bg_stack">
+        <child>
+          <object class="GtkStackPage">
+            <property name="name">idle</property>
+            <property name="child">
+              <object class="GtkLabel">
+                <style>
+                  <class name="dimmed"/>
+                </style>
+                <property name="label" translatable="true">Idle</property>
+              </object>
+            </property>
+          </object>
+        </child>
+        <child>
+          <object class="GtkStackPage">
+            <property name="name">pending</property>
+            <property name="child">
+              <object class="GtkBox">
+                <property name="hexpand">true</property>
+                <child>
+                  <object class="GtkProgressBar" id="bg_progress">
+                    <property name="margin-top">5</property>
+                  </object>
+                </child>
+                <child>
+                  <object class="GtkSeparator">
+                    <style>
+                      <class name="spacer"/>
+                    </style>
+                  </object>
+                </child>
+                <child>
+                  <object class="GtkLabel" id="bg_task_count">
+                    <property name="label">0/0</property>
+                    <style>
+                      <class name="caption"/>
+                    </style>
+                  </object>
+                </child>
+              </object>
+            </property>
+          </object>
+        </child>
+      </object>
+    </child>
+  </object>
   <menu id="primary_menu">
     <section>
       <item>
         <attribute name="custom">theme_selector</attribute>
+      </item>
+    </section>
+    <section>
+      <item>
+        <attribute name="custom">pending_tasks</attribute>
       </item>
     </section>
     <section>
