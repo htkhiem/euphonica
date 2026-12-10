@@ -1,82 +1,82 @@
 {
   description = "Euphonica";
 
-  inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixpkgs-unstable";
+  inputs = {
+    nixpkgs.url = "https://channels.nixos.org/nixpkgs-unstable/nixexprs.tar.zst";
+  };
 
   outputs =
-    { self, nixpkgs }:
+    {
+      self,
+      nixpkgs,
+    }:
     let
-      eachLinuxSystem = nixpkgs.lib.genAttrs [
-        "aarch64-linux"
+      linuxSystems = [
         "x86_64-linux"
+        "aarch64-linux"
       ];
-      eachDarwinSystem = nixpkgs.lib.genAttrs [ "aarch64-darwin" ];
+
+      darwinSystems = [
+        "aarch64-darwin"
+      ];
+
+      allSystems = linuxSystems ++ darwinSystems;
+
+      eachSystem =
+        systems: f: nixpkgs.lib.genAttrs systems (system: f (import nixpkgs { inherit system; }));
     in
     {
-      packages = eachLinuxSystem (
-        system:
-        let
-          pkgs = import nixpkgs { inherit system; };
-          euphonica = pkgs.euphonica.overrideAttrs (_: {
-            version = (builtins.fromTOML (builtins.readFile ./Cargo.toml)).package.version;
-            src = self;
-            cargoDeps = pkgs.rustPlatform.importCargoLock {
-              lockFile = ./Cargo.lock;
-              allowBuiltinFetchGit = true;
-            };
-          });
-        in
-        {
-          inherit euphonica;
-          default = euphonica;
-        }
-      );
+      packages = eachSystem linuxSystems (pkgs: rec {
+        default = euphonica;
+        euphonica = pkgs.euphonica.overrideAttrs (_: {
+          version = (fromTOML (builtins.readFile ./Cargo.toml)).package.version;
+          src = self;
+          cargoDeps = pkgs.rustPlatform.importCargoLock {
+            lockFile = ./Cargo.lock;
+            allowBuiltinFetchGit = true;
+          };
+        });
+      });
+
+      formatter = eachSystem allSystems (pkgs: pkgs.nixfmt-tree);
 
       devShells =
+        (eachSystem linuxSystems (pkgs: {
+          default = pkgs.mkShell {
+            inputsFrom = [ self.packages.${pkgs.stdenv.hostPlatform.system}.default ];
 
-        eachLinuxSystem (
-          system:
-          let
-            pkgs = import nixpkgs { inherit system; };
-            devSchemas = pkgs.runCommand "euphonica-dev-schemas" { nativeBuildInputs = [ pkgs.glib.dev ]; } ''
-              schemas="$out/share/glib-2.0/schemas"
-              mkdir -p "$schemas"
-              cp ${./data/io.github.htkhiem.Euphonica.gschema.xml} "$schemas/"
-              glib-compile-schemas --strict "$schemas"
-            '';
-          in
-          {
-            default = pkgs.mkShell {
-              inputsFrom = [ self.packages.${system}.default ];
-
-              GDK_PIXBUF_MODULE_FILE = pkgs.gnome._gdkPixbufCacheBuilder_DO_NOT_USE {
-                extraLoaders = [
-                  pkgs.librsvg
-                  pkgs.webp-pixbuf-loader
-                ];
-              };
-
-              shellHook = ''
-                export XDG_DATA_DIRS="${devSchemas}/share:$PWD/build/install/share''${XDG_DATA_DIRS:+:$XDG_DATA_DIRS}"
-              '';
-            };
-          }
-        )
-        // eachDarwinSystem (
-          system:
-          let
-            pkgs = import nixpkgs { inherit system; };
-          in
-          {
-            default = pkgs.mkShell {
-              packages = with pkgs; [
-                cargo
-                meson
-                pkg-config
-                rustc
+            GDK_PIXBUF_MODULE_FILE = pkgs.gnome._gdkPixbufCacheBuilder_DO_NOT_USE {
+              extraLoaders = [
+                pkgs.librsvg
+                pkgs.webp-pixbuf-loader
               ];
             };
-          }
-        );
+
+            shellHook =
+              let
+                devSchemas = pkgs.runCommand "euphonica-dev-schemas" { nativeBuildInputs = [ pkgs.glib.dev ]; } ''
+                  schemas="$out/share/glib-2.0/schemas"
+
+                  install -Dm 644 -t "$schemas" \
+                    ${./data/io.github.htkhiem.Euphonica.gschema.xml}
+
+                  glib-compile-schemas --strict "$schemas"
+                '';
+              in
+              ''
+                export XDG_DATA_DIRS="${devSchemas}/share:$PWD/build/install/share''${XDG_DATA_DIRS:+:$XDG_DATA_DIRS}"
+              '';
+          };
+        }))
+        // (eachSystem darwinSystems (pkgs: {
+          default = pkgs.mkShell {
+            packages = with pkgs; [
+              cargo
+              meson
+              pkg-config
+              rustc
+            ];
+          };
+        }));
     };
 }

@@ -5,6 +5,9 @@ target/
 build/
 src/config.rs
 
+# nix
+/result
+
 # flatpak
 repo/*
 builddir/*
