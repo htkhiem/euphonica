@@ -49,18 +49,6 @@
                       <object class="AdwToolbarView">
                         <child type="top">
                           <object class="AdwHeaderBar">
-                            <!-- <child type="start">
-                              <object class="GtkMenuButton" id="pending_tasks_btn">
-                                <child>
-                                  <object class="AdwSpinner"/>
-                                </child>
-                                <style>
-                                  <class name="flat"/>
-                                </style>
-                                <property name="visible">false</property>
-                                <property name="popover">pending_tasks_popover</property>
-                              </object>
-                            </child> -->
                             <property name="title-widget">
                               <object class="GtkImage" id="icon">
                                 <property name="icon-name">io.github.htkhiem.Euphonica-symbolic</property>
