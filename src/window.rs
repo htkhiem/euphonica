@@ -1473,6 +1473,18 @@ impl EuphonicaWindow {
         self.imp().split_view.get()
     }
 
+    pub fn get_album_view(&self) -> AlbumView {
+        self.imp().album_view.get()
+    }
+
+    pub fn get_artist_view(&self) -> ArtistView {
+        self.imp().artist_view.get()
+    }
+
+    pub fn get_folder_view(&self) -> FolderView {
+        self.imp().folder_view.get()
+    }
+
     pub fn get_playlist_view(&self) -> PlaylistView {
         self.imp().playlist_view.get()
     }

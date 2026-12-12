@@ -154,7 +154,11 @@ impl Sidebar {
         }
     }
 
-    fn on_selection_changed(&self) {
+    /// Handle navigation to the currently selected sidebar item.
+    /// `user_initiated` distinguishes real user clicks (via
+    /// `AdwSidebar::activated`) from programmatic navigation (e.g.
+    /// `set_view`).
+    fn on_selection_changed(&self, user_initiated: bool) {
         let imp = self.imp();
         let win = imp.win.upgrade().unwrap();
         let sidebar = imp.inner.get();
@@ -163,6 +167,9 @@ impl Sidebar {
         let playlist_view = win.get_playlist_view();
         let dyn_playlist_view = win.get_dyn_playlist_view();
         let stack = win.get_stack();
+        // Did the user click on the current item?
+        let visible_name = stack.visible_child_name();
+        let is_reselect = |name: &str| user_initiated && visible_name.as_deref() == Some(name);
 
         if let Some(item) = sidebar.item(idx) {
             split_view.set_show_sidebar(!split_view.is_collapsed());
@@ -172,10 +179,19 @@ impl Sidebar {
                 stack.set_visible_child_name("recent");
             } else if item == imp.albums_btn.get() {
                 stack.set_visible_child_name("albums");
+                if is_reselect("albums") {
+                    win.get_album_view().pop();
+                }
             } else if item == imp.artists_btn.get() {
                 stack.set_visible_child_name("artists");
+                if is_reselect("artists") {
+                    win.get_artist_view().pop();
+                }
             } else if item == imp.folders_btn.get() {
                 stack.set_visible_child_name("folders");
+                if is_reselect("folders") {
+                    win.get_folder_view().goto_root();
+                }
             } else if item == imp.songs_btn.get() {
                 stack.set_visible_child_name("songs");
             } else if item == imp.dyn_playlists_btn.get() {
@@ -270,7 +286,7 @@ impl Sidebar {
             #[weak(rename_to = this)]
             self,
             move |_, _| {
-                this.on_selection_changed();
+                this.on_selection_changed(true);
             }
         ));
 
@@ -411,7 +427,7 @@ impl Sidebar {
             }
         } {
             inner.set_selected(idx);
-            self.on_selection_changed();
+            self.on_selection_changed(false);
         }
     }
 }
