@@ -1,9 +1,1 @@
-option (
-  'profile',
-  type: 'combo',
-  choices: [
-    'default',
-    'dev'
-  ],
-  value: 'dev'
-)
+option('profile', type: 'combo', choices: ['default', 'dev'], value: 'dev')
