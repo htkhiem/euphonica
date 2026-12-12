@@ -1174,8 +1174,14 @@ impl MpdWrapper {
                 let mut albumartists: FxHashMap<String, ArtistInfo> = FxHashMap::default();
                 let mut album_infos_and_ratings: Vec<(AlbumInfo, Option<String>)> =
                     Vec::with_capacity(album_count);
+                // An album with several AlbumArtist values is listed once per value, and
+                // each of those queries returns the same first song. Use it only once.
+                let mut seen_files: FxHashSet<String> = FxHashSet::default();
 
                 for i in 0..songs.len() {
+                    if !seen_files.insert(songs[i].file.clone()) {
+                        continue;
+                    }
                     let song = Arc::new(std::mem::take(&mut songs[i]));
                     if song.album.is_some() {
                         // Handle artist first before surrendering the song instance to Album's Arc

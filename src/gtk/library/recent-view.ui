@@ -11,6 +11,7 @@
             <condition>min-width: 900px</condition>
             <setter object="multi_layout_view" property="layout-name">wide</setter>
             <setter object="rediscover_multi_layout_view" property="layout-name">wide</setter>
+            <setter object="recent_scroll" property="vscrollbar-policy">always</setter>
           </object>
         </child>
         <child>
@@ -122,8 +123,8 @@
                     <child>
                       <object class="GtkCenterBox">
                         <!-- Align start of text with visible content since most content rows/cells have a 6px padding already -->
-                        <property name="margin-start">6</property>
-                        <property name="margin-end">6</property>
+                        <property name="margin-start">12</property>
+                        <property name="margin-end">12</property>
                         <property name="start-widget">
                           <object class="GtkLabel">
                             <style>
@@ -157,15 +158,21 @@
                           <object class="AdwMultiLayoutView" id="rediscover_multi_layout_view">
                             <child type="rediscover-albums">
                               <object class="GtkGridView" id="rediscover_albums">
+                                <property name="margin-start">6</property>
+                                <property name="margin-end">6</property>
                                 <property name="single-click-activate">true</property>
                                 <style>
                                   <class name="no-bg"/>
+                                  <!-- Yeet default GTK padding (1-2px?) -->
+                                  <class name="padding-0"/>
                                 </style>
                               </object>
                             </child>
 
                             <child type="rediscover-artists">
                               <object class="GtkGridView" id="rediscover_artists">
+                                <property name="margin-start">6</property>
+                                <property name="margin-end">6</property>
                                 <property name="single-click-activate">true</property>
                                 <style>
                                   <class name="no-bg"/>
@@ -201,15 +208,32 @@
                                 <property name="name">wide</property>
                                 <child>
                                   <object class="GtkBox">
-                                    <property name="spacing">12</property>
                                     <child>
-                                      <object class="AdwLayoutSlot">
-                                        <property name="id">rediscover-albums</property>
+                                      <object class="GtkScrolledWindow">
+                                        <property name="hscrollbar-policy">never</property>
+                                        <property name="vscrollbar-policy">external</property>
+                                        <property name="vexpand">true</property>
+                                        <property name="hexpand">true</property>
+                                        <property name="propagate-natural-height">true</property>
+                                        <child>
+                                          <object class="AdwLayoutSlot">
+                                            <property name="id">rediscover-albums</property>
+                                          </object>
+                                        </child>
                                       </object>
                                     </child>
                                     <child>
-                                      <object class="AdwLayoutSlot">
-                                        <property name="id">rediscover-artists</property>
+                                      <object class="GtkScrolledWindow">
+                                        <property name="hscrollbar-policy">never</property>
+                                        <property name="vscrollbar-policy">external</property>
+                                        <property name="vexpand">true</property>
+                                        <property name="hexpand">true</property>
+                                        <property name="propagate-natural-height">true</property>
+                                        <child>
+                                          <object class="AdwLayoutSlot">
+                                            <property name="id">rediscover-artists</property>
+                                          </object>
+                                        </child>
                                       </object>
                                     </child>
                                   </object>
@@ -286,8 +310,8 @@
                     <child>
                       <object class="GtkCenterBox">
                         <!-- Align start of text with visible content since most content rows/cells have a 6px padding already -->
-                        <property name="margin-start">6</property>
-                        <property name="margin-end">6</property>
+                        <property name="margin-start">12</property>
+                        <property name="margin-end">12</property>
                         <property name="start-widget">
                           <object class="GtkBox">
                             <property name="spacing">6</property>
@@ -330,52 +354,63 @@
                           </object>
                         </property>
                         <property name="content">
-                          <object class="AdwViewStack" id="recent_subview_stack">
+                          <object class="GtkScrolledWindow" id="recent_scroll">
+                            <property name="hscrollbar-policy">never</property>
+                            <property name="vscrollbar-policy">never</property>
+                            <property name="vexpand">true</property>
+                            <property name="hexpand">true</property>
+                            <property name="propagate-natural-height">true</property>
                             <child>
-                              <object class="AdwViewStackPage">
-                                <property name="name">albums</property>
-                                <property name="icon-name">library-music-symbolic</property>
-                                <property name="title">Recent Albums</property>
-                                <property name="child">
-                                  <object class="GtkGridView" id="recent_albums">
-                                    <property name="single-click-activate">true</property>
-                                    <style>
-                                      <class name="no-bg"/>
-                                    </style>
+                              <object class="AdwViewStack" id="recent_subview_stack">
+                                <property name="margin-start">6</property>
+                                <property name="margin-end">6</property>
+                                <child>
+                                  <object class="AdwViewStackPage">
+                                    <property name="name">albums</property>
+                                    <property name="icon-name">library-music-symbolic</property>
+                                    <property name="title">Recent Albums</property>
+                                    <property name="child">
+                                      <object class="GtkGridView" id="recent_albums">
+                                        <property name="single-click-activate">true</property>
+                                        <style>
+                                          <class name="no-bg"/>
+                                        </style>
+                                      </object>
+                                    </property>
                                   </object>
-                                </property>
-                              </object>
-                            </child>
+                                </child>
 
-                            <child>
-                              <object class="AdwViewStackPage">
-                                <property name="name">artists</property>
-                                <property name="icon-name">music-artist-symbolic</property>
-                                <property name="title">Recent Artists</property>
-                                <property name="child">
-                                  <object class="GtkGridView" id="recent_artists">
-                                    <property name="single-click-activate">true</property>
-                                    <style>
-                                      <class name="no-bg"/>
-                                    </style>
+                                <child>
+                                  <object class="AdwViewStackPage">
+                                    <property name="name">artists</property>
+                                    <property name="icon-name">music-artist-symbolic</property>
+                                    <property name="title">Recent Artists</property>
+                                    <property name="child">
+                                      <object class="GtkGridView" id="recent_artists">
+                                        <property name="single-click-activate">true</property>
+                                        <style>
+                                          <class name="no-bg"/>
+                                        </style>
+                                      </object>
+                                    </property>
                                   </object>
-                                </property>
-                              </object>
-                            </child>
+                                </child>
 
-                            <child>
-                              <object class="AdwViewStackPage">
-                                <property name="name">songs</property>
-                                <property name="icon-name">music-note-single-symbolic</property>
-                                <property name="title">Recent Songs</property>
-                                <property name="child">
-                                  <object class="GtkListBox" id="recent_songs">
-                                    <property name="activate-on-single-click">false</property>
-                                    <style>
-                                      <class name="song-list"/>
-                                    </style>
+                                <child>
+                                  <object class="AdwViewStackPage">
+                                    <property name="name">songs</property>
+                                    <property name="icon-name">music-note-single-symbolic</property>
+                                    <property name="title">Recent Songs</property>
+                                    <property name="child">
+                                      <object class="GtkListBox" id="recent_songs">
+                                        <property name="activate-on-single-click">false</property>
+                                        <style>
+                                          <class name="song-list"/>
+                                        </style>
+                                      </object>
+                                    </property>
                                   </object>
-                                </property>
+                                </child>
                               </object>
                             </child>
                           </object>
@@ -418,8 +453,6 @@
                             <!-- For now there's only Rediscover -->
                             <child>
                               <object class="AdwLayoutSlot">
-                                <property name="margin-start">6</property>
-                                <property name="margin-end">6</property>
                                 <property name="id">rediscover</property>
                               </object>
                             </child>
@@ -430,8 +463,6 @@
 
                             <child>
                               <object class="AdwLayoutSlot">
-                                <property name="margin-start">6</property>
-                                <property name="margin-end">6</property>
                                 <property name="id">recent</property>
                               </object>
                             </child>
@@ -448,54 +479,40 @@
                     <!-- Wide layout: Revisit (and other recommender-based sections) to the left, stacked vertically
                         & in their full sizes; recent section to the right running the whole height, taking up at most 600px. -->
                     <child>
-                      <object class="GtkScrolledWindow">
-                        <property name="hscrollbar-policy">never</property>
-                        <property name="vexpand">true</property>
-                        <property name="hexpand">true</property>
-                        <property name="propagate-natural-height">true</property>
+                      <object class="GtkBox">
+                        <property name="orientation">1</property>
+                        <property name="spacing">12</property>
                         <child>
-                          <object class="GtkBox">
-                            <property name="orientation">1</property>
-                            <property name="spacing">12</property>
-                            <child>
-                              <object class="AdwLayoutSlot">
-                                <property name="id">greeting</property>
-                              </object>
-                            </child>
-                            <child>
-                              <object class="GtkPaned">
-                                <property name="shrink-start-child">false</property>
-                                <property name="shrink-end-child">false</property>
-                                <property name="start-child">
-                                  <!-- Left: Recommenders -->
-                                  <object class="GtkBox">
-                                    <property name="orientation">1</property>
-                                    <property name="hexpand">1</property>
-                                    <property name="spacing">12</property>
+                          <object class="AdwLayoutSlot">
+                            <property name="id">greeting</property>
+                          </object>
+                        </child>
+                        <child>
+                          <object class="GtkPaned">
+                            <property name="shrink-start-child">false</property>
+                            <property name="shrink-end-child">false</property>
+                            <property name="start-child">
+                              <!-- Left: Recommenders -->
+                              <object class="GtkBox">
+                                <property name="orientation">1</property>
+                                <property name="hexpand">1</property>
+                                <property name="spacing">12</property>
 
-                                    <!-- For now there's only Rediscover -->
-                                    <child>
-                                      <object class="AdwLayoutSlot">
-                                        <property name="id">rediscover</property>
-                                        <style>
-                                          <class name="padding-12"/>
-                                        </style>
-                                      </object>
-                                    </child>
-                                  </object>
-                                </property>
-                                <property name="end-child">
-                                  <!-- Right: Recent section -->
+                                <!-- For now there's only Rediscover -->
+                                <child>
                                   <object class="AdwLayoutSlot">
-                                    <property name="hexpand">true</property>
-                                    <property name="id">recent</property>
-                                    <style>
-                                      <class name="padding-12"/>
-                                    </style>
+                                    <property name="id">rediscover</property>
                                   </object>
-                                </property>
+                                </child>
                               </object>
-                            </child>
+                            </property>
+                            <property name="end-child">
+                              <!-- Right: Recent section -->
+                              <object class="AdwLayoutSlot">
+                                <property name="hexpand">true</property>
+                                <property name="id">recent</property>
+                              </object>
+                            </property>
                           </object>
                         </child>
                       </object>

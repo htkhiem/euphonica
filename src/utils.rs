@@ -506,14 +506,22 @@ fn build_artist_delim_automaton() -> Option<AhoCorasick> {
     let setting = settings_manager()
         .child("library")
         .value("artist-tag-delims");
-    let delims: Vec<&str> = setting.array_iter_str().unwrap().collect();
+    let delims: Vec<&str> = setting
+        .array_iter_str()
+        .unwrap()
+        .filter(|s| !s.is_empty())
+        .collect();
     build_aho_corasick_automaton(&delims)
 }
 fn build_artist_delim_exceptions_automaton() -> Option<AhoCorasick> {
     let setting = settings_manager()
         .child("library")
         .value("artist-tag-delim-exceptions");
-    let excepts: Vec<&str> = setting.array_iter_str().unwrap().collect();
+    let excepts: Vec<&str> = setting
+        .array_iter_str()
+        .unwrap()
+        .filter(|s| !s.is_empty())
+        .collect();
     build_aho_corasick_automaton(&excepts)
 }
 
