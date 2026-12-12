@@ -824,7 +824,8 @@ impl Player {
         self.imp().current_song.borrow().as_ref().cloned()
     }
 
-    pub fn clear(&self) -> ClientResult<()> {
+    #[inline]
+    pub fn clear(&self) {
         self.stop_polling();
         self.imp().queue.remove_all();
         self.imp().outputs.remove_all();
@@ -834,7 +835,6 @@ impl Player {
         // Queue IDs are reissued from the state file after an MPD restart, so a stale
         // current_song could match a different file's new ID.
         self.imp().current_song.take();
-        Ok(())
     }
 
     pub async fn populate(&self) -> ClientResult<()> {
@@ -877,9 +877,7 @@ impl Player {
                                     this.select_fft_backend();
                                 }
                                 ConnectionState::Connecting => {
-                                    if let Err(e) = this.clear() {
-                                        dbg!(e);
-                                    }
+                                    this.clear();
                                 }
                                 _ => {}
                             }
@@ -1497,17 +1495,24 @@ impl Player {
     pub async fn update_queue(&self) -> ClientResult<()> {
         let status = self.client()?.get_status().await?;
         let old_version = self.imp().queue_version.replace(status.queue_version);
+        // The queue version counter is per-server: if MPD restarted (or the
+        // server was swapped out), the new version can be LOWER than the
+        // cached one. Diffs from the old version are then meaningless (and
+        // queue IDs are stale), so treat this as a full re-fetch.
+        let version_reset = old_version > 0 && status.queue_version < old_version;
         if status.queue_version > old_version
             && status.queue_version > self.imp().expected_queue_version.get()
+            || version_reset
         {
             self.imp().expected_queue_version.set(status.queue_version);
-            if old_version == 0 {
+            if old_version == 0 || version_reset {
                 let queue = self.imp().queue.clone();
                 self.client()?
                     .get_current_queue(clone!(
                         #[weak]
                         queue,
                         move |songs| {
+                            queue.remove_all();
                             queue.extend_from_slice(&songs);
                         }
                     ))

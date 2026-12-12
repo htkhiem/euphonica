@@ -4,7 +4,7 @@ use crate::{
         Error as ClientError, MpdWrapper, Result as ClientResult, StickerSetMode,
         state::StickersSupportLevel,
     },
-    common::{Album, Artist, DynamicPlaylist, INode, Song, Stickers, parse_date, tags},
+    common::{Album, Artist, ConnectionState, DynamicPlaylist, INode, Song, Stickers, parse_date, tags},
     library::Tag,
     player::Player,
     utils::{APP_THREAD_POOL, settings_manager},
@@ -13,7 +13,7 @@ use chrono::Local;
 use derivative::Derivative;
 use gtk::{
     gdk, gio,
-    glib::{self, SignalHandlerId, WeakRef, closure_local, subclass::Signal},
+    glib::{self, SignalHandlerId, WeakRef, clone, closure_local, subclass::Signal},
     prelude::*,
 };
 use itertools::Itertools;
@@ -153,7 +153,7 @@ impl Default for Library {
 
 impl Library {
     pub fn setup(&self, client: Rc<MpdWrapper>, player: Player, cache: Rc<Cache>) {
-        let _ = self.imp().client.set(client);
+        let _ = self.imp().client.set(client.clone());
         let _ = self.imp().player.set(player);
 
         let state = cache.get_cache_state();
@@ -222,8 +222,32 @@ impl Library {
             ),
         )));
         let _ = self.imp().cache_state.set(Some(&state));
+
+        // Auto refresh like Player controller
+        let client_state = client.get_client_state();
+        // Connect to ClientState signals
+        client_state.connect_notify_local(
+            Some("connection-state"),
+            clone!(
+                #[weak(rename_to = this)]
+                self,
+                move |state, _| {
+                    let conn_state = state.connection_state();
+                    glib::spawn_future_local(clone!(
+                        #[weak]
+                        this,
+                        async move {
+                            if matches!(conn_state, ConnectionState::Connecting) {
+                                this.clear();
+                            }
+                        }
+                    ));
+                }
+            ),
+        );
     }
 
+    #[inline]
     pub fn clear(&self) {
         self.imp().songs.remove_all();
         self.imp().songs_initialized.set(false);
