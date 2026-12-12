@@ -254,8 +254,8 @@ mod imp {
 
             // Playback shortcuts
             obj.set_accels_for_action("app.toggle-playback", &["<Ctrl>p"]);
-            obj.set_accels_for_action("app.next-song", &["<Shift>greater"]);
-            obj.set_accels_for_action("app.prev-song", &["<Shift>less"]);
+            obj.set_accels_for_action("app.next-song", &["<Ctrl><Shift>greater"]);
+            obj.set_accels_for_action("app.prev-song", &["<Ctrl><Shift>less"]);
             obj.set_accels_for_action("app.stop", &["<Ctrl><Shift>s"]);
             obj.set_accels_for_action("app.toggle-random", &["<Alt>z"]);
             obj.set_accels_for_action("app.cycle-flow", &["<Alt>r"]);
