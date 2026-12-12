@@ -860,8 +860,9 @@ impl Connection {
             }
         } else {
             // Dummy term that basically matches everything.
-            mpd_query.and(Term::AddedSince, i64::MIN.to_string());
+            mpd_query.and(Term::Base, "".to_string());
         }
+
         // Avoid creating GObjects right now as they can still be filtered out
         let mut curr_len: usize = 0;
         let mut more: bool = true;
