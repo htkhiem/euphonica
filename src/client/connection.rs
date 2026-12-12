@@ -1180,7 +1180,22 @@ impl Connection {
                         self.respond_with_client(|c| c.save(&name, Some(mode)), resp)
                     }
                     Task::RenamePlaylist(old, new, resp) => {
-                        self.respond_with_client(|c| c.pl_rename(&old, &new), resp)
+                        // Move cover image along
+                        self.respond_with_client(
+                            |c| {
+                                let res = c.pl_rename(&old, &new);
+                                if res.is_ok() {
+                                    if let Err(e) = sqlite::move_image_key(
+                                        &format!("playlist:{}", old),
+                                        &format!("playlist:{}", new),
+                                    ) {
+                                        eprintln!("[WARNING] Unable to migrate cover file: {:?}", e);
+                                    }
+                                }
+                                res
+                            },
+                            resp,
+                        )
                     }
                     Task::EditPlaylist(actions, resp) => {
                         self.respond_with_client(|c| c.pl_edit(&actions), resp)
