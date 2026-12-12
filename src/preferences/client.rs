@@ -18,14 +18,11 @@ use mpd::status::AudioFormat;
 
 use crate::{
     application::EuphonicaApplication,
-    client::{
-        ClientState,
-        password::{get_mpd_password_async, set_mpd_password},
-        state::StickersSupportLevel,
-    },
+    client::{ClientState, state::StickersSupportLevel},
     common::ConnectionState,
     player::{FftStatus, Player},
     preferences::Preferences,
+    secrets::{SecretKind, get_secret_async, set_secret},
     server::{Resampler, SoxrPreset, config::MpdConfig},
     utils::{self, get_standalone_config_path, settings_manager},
 };
@@ -1016,7 +1013,7 @@ impl ClientPreferences {
 
         let password_field = imp.mpd_password.get();
         glib::spawn_future_local(async move {
-            match get_mpd_password_async().await {
+            match get_secret_async(SecretKind::MpdPassword).await {
                 Ok(maybe_password) => {
                     // At startup the password entry is disabled with a tooltip stating that
                     // the credential store is not available.
@@ -1146,7 +1143,7 @@ impl ClientPreferences {
                         } else {
                             Some(password_val.as_str())
                         };
-                        match set_mpd_password(password).await {
+                        match set_secret(SecretKind::MpdPassword, password).await {
                             Ok(()) => {
                                 if let Err(e) = app.refresh().await {
                                     eprintln!("MPD reconnect failed: {e:?}");

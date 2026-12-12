@@ -31,12 +31,13 @@ use crate::{
         inode::INodeInfo,
     },
     player::PlaybackFlow,
+    secrets::{SecretKind, get_secret},
     server::{ManagedMpdError, config::MpdConfig},
     utils::{self, get_standalone_config_path, strip_filename_linux},
 };
 
 use super::StickerSetMode;
-use super::{BATCH_SIZE, FETCH_LIMIT, get_past_unix_timestamp, password};
+use super::{BATCH_SIZE, FETCH_LIMIT, get_past_unix_timestamp};
 
 /// Read timeout for the idle client's connection.
 ///
@@ -581,7 +582,7 @@ impl Connection {
                 return Err(dbg!(e));
             }
 
-            match password::get_mpd_password() {
+            match get_secret(SecretKind::MpdPassword) {
                 Ok(Some(password)) => {
                     if let Err(e) = client.login(&password).map_err(Error::Mpd) {
                         return Err(dbg!(e));

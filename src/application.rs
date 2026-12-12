@@ -29,8 +29,9 @@ use crate::{
     player::{Player, get_next_replaygain},
     preferences::Preferences,
     search_provider,
+    secrets::{SecretKind, get_secret_async, set_secret},
     server::{ManagedMpdError, ManagedMpdServer},
-    utils::{settings_manager, tokio_runtime},
+    utils::{meta_provider_settings, settings_manager, tokio_runtime},
 };
 use adw::prelude::*;
 use adw::subclass::prelude::*;
@@ -47,6 +48,49 @@ use std::{
 };
 
 use ashpd::desktop::background::Background;
+
+/// Move metadata provider API keys left behind by an older version into the credential
+/// store.
+///
+/// Older versions kept these keys in GSettings, which means they sat in the user's dconf
+/// database in plain text. Once a key has been copied into the credential store we clear
+/// the GSettings key so no plaintext copy remains. Should the credential store be
+/// unreachable we leave everything alone and try again on the next startup.
+async fn migrate_api_keys() {
+    for (provider, kind) in [
+        ("lastfm", SecretKind::LastfmApiKey),
+        ("theaudiodb", SecretKind::TheAudioDbApiKey),
+    ] {
+        let settings = meta_provider_settings(provider);
+        let legacy_key = settings.string("api-key");
+        if legacy_key.is_empty() {
+            continue;
+        }
+
+        match get_secret_async(kind).await {
+            // Already migrated (or superseded by a newer key) - just drop the stale copy.
+            Ok(Some(_)) => {
+                settings.reset("api-key");
+            }
+            Ok(None) => match set_secret(kind, Some(legacy_key.as_str())).await {
+                Ok(()) => {
+                    println!("[{provider}] Moved the API key into the credential store");
+                    settings.reset("api-key");
+                }
+                Err(e) => {
+                    println!(
+                        "[{provider}] Could not move the API key into the credential store: {e}"
+                    );
+                }
+            },
+            Err(e) => {
+                println!(
+                    "[{provider}] Could not reach the credential store, keeping the API key in GSettings for now: {e}"
+                );
+            }
+        }
+    }
+}
 
 pub fn update_xdg_background_request() {
     let settings = settings_manager().child("state");
@@ -172,6 +216,8 @@ mod imp {
                 let cache = Cache::new(client.clone());
                 let _ = self.client.set(client);
                 let _ = self.cache.set(cache);
+
+                glib::spawn_future_local(migrate_api_keys());
 
                 // Check whether we need to show the onboarding wizard
                 let state = settings_manager().child("state");
