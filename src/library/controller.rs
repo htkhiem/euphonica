@@ -988,7 +988,7 @@ impl Library {
         }
         if !fetch_by_artist_tag && !fetch_by_albumartist_tag {
             eprintln!(
-                "WARNING: both fetch_by_artist_tag and fetch_by_albumartist_tag are false (this is a no-op)"
+                "[WARNING] Both fetch_by_artist_tag and fetch_by_albumartist_tag are false (this is a no-op)"
             );
         }
         if songs.is_empty() {

@@ -860,8 +860,9 @@ impl Connection {
             }
         } else {
             // Dummy term that basically matches everything.
-            mpd_query.and(Term::AddedSince, i64::MIN.to_string());
+            mpd_query.and(Term::Base, "".to_string());
         }
+
         // Avoid creating GObjects right now as they can still be filtered out
         let mut curr_len: usize = 0;
         let mut more: bool = true;
@@ -1179,7 +1180,22 @@ impl Connection {
                         self.respond_with_client(|c| c.save(&name, Some(mode)), resp)
                     }
                     Task::RenamePlaylist(old, new, resp) => {
-                        self.respond_with_client(|c| c.pl_rename(&old, &new), resp)
+                        // Move cover image along
+                        self.respond_with_client(
+                            |c| {
+                                let res = c.pl_rename(&old, &new);
+                                if res.is_ok() {
+                                    if let Err(e) = sqlite::move_image_key(
+                                        &format!("playlist:{}", old),
+                                        &format!("playlist:{}", new),
+                                    ) {
+                                        eprintln!("[WARNING] Unable to migrate cover file: {:?}", e);
+                                    }
+                                }
+                                res
+                            },
+                            resp,
+                        )
                     }
                     Task::EditPlaylist(actions, resp) => {
                         self.respond_with_client(|c| c.pl_edit(&actions), resp)
