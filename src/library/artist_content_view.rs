@@ -1729,7 +1729,7 @@ impl ArtistContentView {
                     } else {
                         discography_stack.show_placeholder();
                     }
-                    this.imp().update_discography_layout();
+                    // this.imp().update_discography_layout();
 
                     if song_list.n_items() > 0 {
                         song_stack.show_content();

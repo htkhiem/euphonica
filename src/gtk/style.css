@@ -13,10 +13,6 @@ listview > row {
 	box-shadow: none;
 }
 
-.radius-6 {
-  border-radius: 6px;
-}
-
 .padding-18 {
   padding: 18px;
 }
@@ -82,6 +78,11 @@ listview > row {
 
 .border-radius-12 {
     border-radius: 12px;
+}
+
+/* Same as buttons in libadwaita */
+.border-radius-9 {
+    border-radius: 9px;
 }
 
 .border-radius-6 {
