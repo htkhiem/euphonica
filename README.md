@@ -162,7 +162,7 @@ For using Euphonica as a traditional MPD client, please see the [wiki article](h
   1. Make sure you have these dependencies installed beforehand:
     - `gtk4` >= 4.18
     - `libadwaita` >= 1.7
-    - `meson` >= 1.5
+    - `meson` >= 1.3
     - `gettext` >= 0.23
     - `mpd` >= 0.24 (Euphonica relies on the new filter syntax and expanded tagging)
     - `sqlite` (metadata store dependency)
