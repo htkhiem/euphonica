@@ -1,10 +1,17 @@
-.$*
-*.drawio
-*.bkp
+# cargo
 target/
+
+# meson
 build/
 src/config.rs
-data/gschemas.compiled
+
+# flatpak
 repo/*
 builddir/*
 build-flatpak/*
+
+# gnome schema
+data/gschemas.compiled
+
+# devel install
+install/
