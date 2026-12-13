@@ -3,6 +3,7 @@
 *.bkp
 target/
 build/
+result
 src/config.rs
 data/gschemas.compiled
 repo/*
