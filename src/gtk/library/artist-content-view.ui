@@ -716,20 +716,24 @@
                                         </child>
 
                                         <child>
-                                          <object class="AdwLayoutSlot">
-                                            <property name="id">name</property>
+                                          <object class="GtkBox">
+                                            <property name="vexpand">true</property>
+                                            <property name="valign">center</property>
+                                            <property name="orientation">1</property>
                                             <property name="hexpand">true</property>
+                                            <child>
+                                              <object class="AdwLayoutSlot">
+                                                <property name="id">name</property>
+                                                <property name="hexpand">true</property>
+                                              </object>
+                                            </child>
+                                            <child>
+                                              <object class="AdwLayoutSlot">
+                                                <property name="id">wiki-line</property>
+                                              </object>
+                                            </child>
                                           </object>
                                         </child>
-                                      </object>
-                                    </child>
-
-                                    <!-- Wiki line -->
-                                    <child>
-                                      <object class="AdwLayoutSlot">
-                                        <property name="margin-start">12</property>
-                                        <property name="margin-end">12</property>
-                                        <property name="id">wiki-line</property>
                                       </object>
                                     </child>
 
