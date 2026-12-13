@@ -1182,6 +1182,15 @@ pub fn clear_all_images() -> Result<(), Error> {
     Ok(())
 }
 
+pub fn move_image_key(old_name: &str, new_name: &str) -> Result<(), Error> {
+    let conn = SQLITE_POOL.get().unwrap();
+    let mut query = conn.prepare("update images set key = ?1 where key = ?2")?;
+    query
+        .execute(params![new_name, old_name])
+        .map(|_| ())
+        .map_err(Error::Db)
+}
+
 /// Get basic information of each of the dynamic playlists. This returns INodeInfos as
 /// lightweight "previews" of full DynamicPlaylist objects.
 pub fn get_dynamic_playlists() -> Result<Vec<INodeInfo>, Error> {

@@ -296,6 +296,9 @@ impl Merge for ArtistMeta {
             begin_date,
             end_date,
             country,
+            logo_url,
+            mood,
+            genres,
             ..
         }: Self,
     ) -> Self {
@@ -316,6 +319,14 @@ impl Merge for ArtistMeta {
         self.begin_date = self.begin_date.or(begin_date);
         self.end_date = self.end_date.or(end_date);
         self.country = self.country.or(country);
+        self.logo_url = self.logo_url.or(logo_url);
+        self.mood = self.mood.or(mood);
+        // Genres are appended, skipping any that we already have.
+        for genre in genres {
+            if !self.genres.contains(&genre) {
+                self.genres.push(genre);
+            }
+        }
         self
     }
 }

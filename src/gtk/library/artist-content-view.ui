@@ -13,6 +13,9 @@
             <setter object="avatar" property="size">80</setter>
             <setter object="replace_queue_text" property="visible">false</setter>
             <setter object="add_to_playlist" property="collapsed">true</setter>
+            <!-- The title is left-aligned next to the avatar in narrow; it only centers in medium/wide. -->
+            <setter object="logo_stack" property="hexpand">false</setter>
+            <setter object="logo_stack" property="halign">start</setter>
           </object>
         </child>
         <child>
@@ -116,17 +119,42 @@
                             </child>
 
                             <child type="name">
-                              <object class="GtkLabel" id="name">
-                                <property name="halign">start</property>
-                                <property name="wrap">true</property>
-                                <property name="wrap-mode">word</property>
-                                <property name="lines">3</property>
-                                <property name="ellipsize">end</property>
-                                <property name="justify">left</property>
-                                <property name="label">Untitled Artist</property>
-                                <style>
-                                  <class name="title-1"/>
-                                </style>
+                              <!-- Swaps between the plain text title and the artist's logo image. -->
+                              <object class="GtkStack" id="logo_stack">
+                                <property name="hexpand">true</property>
+                                <property name="halign">center</property>
+                                <property name="valign">center</property>
+                                <child>
+                                  <object class="GtkStackPage">
+                                    <property name="name">text</property>
+                                    <property name="child">
+                                      <object class="GtkLabel" id="name">
+                                        <property name="halign">start</property>
+                                        <property name="wrap">true</property>
+                                        <property name="wrap-mode">word</property>
+                                        <property name="lines">3</property>
+                                        <property name="ellipsize">end</property>
+                                        <property name="justify">left</property>
+                                        <property name="label">Untitled Artist</property>
+                                        <style>
+                                          <class name="title-1"/>
+                                        </style>
+                                      </object>
+                                    </property>
+                                  </object>
+                                </child>
+                                <child>
+                                  <object class="GtkStackPage">
+                                    <property name="name">logo</property>
+                                    <property name="child">
+                                      <object class="GtkPicture" id="logo_picture">
+                                        <property name="halign">center</property>
+                                        <property name="valign">center</property>
+                                        <property name="can-shrink">true</property>
+                                      </object>
+                                    </property>
+                                  </object>
+                                </child>
                               </object>
                             </child>
 
@@ -228,6 +256,99 @@
                                     </property>
                                     <property name="end-widget">
                                       <object class="GtkLabel" id="release_count">
+                                        <property name="label">-</property>
+                                        <property name="halign">end</property>
+                                        <property name="wrap">true</property>
+                                        <property name="justify">right</property>
+                                        <style>
+                                          <class name="caption"/>
+                                        </style>
+                                      </object>
+                                    </property>
+                                  </object>
+                                </child>
+
+                                <child>
+                                  <object class="GtkCenterBox" id="website_row">
+                                    <property name="visible">false</property>
+                                    <property name="start-widget">
+                                      <object class="GtkLabel">
+                                        <property name="label" translatable="true">Website</property>
+                                        <property name="halign">start</property>
+                                        <property name="wrap">true</property>
+                                        <property name="justify">left</property>
+                                        <style>
+                                          <class name="caption-heading"/>
+                                        </style>
+                                      </object>
+                                    </property>
+                                    <property name="end-widget">
+                                      <object class="GtkLinkButton" id="website">
+                                        <property name="halign">end</property>
+                                        <!-- Guarantees a gap between the heading and a long, ellipsized URL. -->
+                                        <property name="margin-start">12</property>
+                                        <style>
+                                          <class name="padding-0"/>
+                                        </style>
+                                        <child>
+                                          <object class="GtkLabel" id="website_label">
+                                            <property name="halign">end</property>
+                                            <property name="justify">right</property>
+                                            <property name="ellipsize">end</property>
+                                            <style>
+                                              <class name="caption"/>
+                                            </style>
+                                          </object>
+                                        </child>
+                                      </object>
+                                    </property>
+                                  </object>
+                                </child>
+
+                                <child>
+                                  <object class="GtkCenterBox" id="gender_row">
+                                    <property name="visible">false</property>
+                                    <property name="start-widget">
+                                      <object class="GtkLabel">
+                                        <property name="label" translatable="true">Gender</property>
+                                        <property name="halign">start</property>
+                                        <property name="wrap">true</property>
+                                        <property name="justify">left</property>
+                                        <style>
+                                          <class name="caption-heading"/>
+                                        </style>
+                                      </object>
+                                    </property>
+                                    <property name="end-widget">
+                                      <object class="GtkLabel" id="gender">
+                                        <property name="label">-</property>
+                                        <property name="halign">end</property>
+                                        <property name="wrap">true</property>
+                                        <property name="justify">right</property>
+                                        <style>
+                                          <class name="caption"/>
+                                        </style>
+                                      </object>
+                                    </property>
+                                  </object>
+                                </child>
+
+                                <child>
+                                  <object class="GtkCenterBox" id="mood_row">
+                                    <property name="visible">false</property>
+                                    <property name="start-widget">
+                                      <object class="GtkLabel">
+                                        <property name="label" translatable="true">Mood</property>
+                                        <property name="halign">start</property>
+                                        <property name="wrap">true</property>
+                                        <property name="justify">left</property>
+                                        <style>
+                                          <class name="caption-heading"/>
+                                        </style>
+                                      </object>
+                                    </property>
+                                    <property name="end-widget">
+                                      <object class="GtkLabel" id="mood">
                                         <property name="label">-</property>
                                         <property name="halign">end</property>
                                         <property name="wrap">true</property>
@@ -465,7 +586,6 @@
                                 </property>
                                 <property name="content">
                                   <object class="AdwClamp">
-                                    <property name="margin-top">12</property>
                                     <property name="margin-start">6</property>
                                     <property name="margin-end">6</property>
                                     <property name="maximum-size">1600</property>
@@ -502,28 +622,6 @@
                                     <property name="spacing">12</property>
                                     <property name="orientation">1</property>
 
-                                    <!-- Title area -->
-                                    <child>
-                                      <object class="GtkBox">
-                                        <property name="hexpand">true</property>
-                                        <property name="orientation">1</property>
-                                        <property name="spacing">6</property>
-                                        <property name="margin-start">12</property>
-                                        <property name="margin-end">12</property>
-                                        <child>
-                                          <object class="AdwLayoutSlot">
-                                            <property name="id">name</property>
-                                          </object>
-                                        </child>
-                                        <child>
-                                          <object class="AdwLayoutSlot">
-                                            <property name="id">wiki-line</property>
-                                          </object>
-                                        </child>
-
-                                      </object>
-                                    </child>
-
                                     <!-- Content area -->
                                     <child>
                                       <object class="GtkPaned">
@@ -533,7 +631,7 @@
                                         <property name="shrink-end-child">false</property>
                                         <property name="position">324</property>
                                         <property name="start-child">
-                                          <!-- Left: metadata -->
+                                          <!-- Left: title, avatar, wiki line & metadata -->
                                           <object class="GtkBox">
                                             <property name="orientation">1</property>
                                             <property name="spacing">12</property>
@@ -541,7 +639,19 @@
                                             <property name="margin-end">12</property>
                                             <child>
                                               <object class="AdwLayoutSlot">
+                                                <property name="id">name</property>
+                                                <property name="halign">center</property>
+                                              </object>
+                                            </child>
+                                            <child>
+                                              <object class="AdwLayoutSlot">
                                                 <property name="id">avatar</property>
+                                                <property name="halign">center</property>
+                                              </object>
+                                            </child>
+                                            <child>
+                                              <object class="AdwLayoutSlot">
+                                                <property name="id">wiki-line</property>
                                                 <property name="halign">center</property>
                                               </object>
                                             </child>
@@ -605,20 +715,24 @@
                                         </child>
 
                                         <child>
-                                          <object class="AdwLayoutSlot">
-                                            <property name="id">name</property>
+                                          <object class="GtkBox">
+                                            <property name="vexpand">true</property>
+                                            <property name="valign">center</property>
+                                            <property name="orientation">1</property>
                                             <property name="hexpand">true</property>
+                                            <child>
+                                              <object class="AdwLayoutSlot">
+                                                <property name="id">name</property>
+                                                <property name="hexpand">true</property>
+                                              </object>
+                                            </child>
+                                            <child>
+                                              <object class="AdwLayoutSlot">
+                                                <property name="id">wiki-line</property>
+                                              </object>
+                                            </child>
                                           </object>
                                         </child>
-                                      </object>
-                                    </child>
-
-                                    <!-- Wiki line -->
-                                    <child>
-                                      <object class="AdwLayoutSlot">
-                                        <property name="margin-start">12</property>
-                                        <property name="margin-end">12</property>
-                                        <property name="id">artists</property>
                                       </object>
                                     </child>
 
@@ -700,28 +814,6 @@
                                     <property name="spacing">12</property>
                                     <property name="orientation">1</property>
 
-                                    <!-- Title area -->
-                                    <child>
-                                      <object class="GtkBox">
-                                        <property name="hexpand">true</property>
-                                        <property name="orientation">1</property>
-                                        <property name="spacing">6</property>
-                                        <property name="margin-start">12</property>
-                                        <property name="margin-end">12</property>
-                                        <child>
-                                          <object class="AdwLayoutSlot">
-                                            <property name="id">name</property>
-                                          </object>
-                                        </child>
-                                        <child>
-                                          <object class="AdwLayoutSlot">
-                                            <property name="id">wiki-line</property>
-                                          </object>
-                                        </child>
-
-                                      </object>
-                                    </child>
-
                                     <!-- Content area -->
                                     <child>
                                       <object class="GtkPaned">
@@ -731,7 +823,7 @@
                                         <property name="shrink-end-child">false</property>
                                         <property name="position">324</property>
                                         <property name="start-child">
-                                          <!-- Left: metadata -->
+                                          <!-- Left: title, avatar, wiki line & metadata -->
                                           <object class="GtkBox">
                                             <property name="orientation">1</property>
                                             <property name="spacing">12</property>
@@ -739,7 +831,19 @@
                                             <property name="margin-end">12</property>
                                             <child>
                                               <object class="AdwLayoutSlot">
+                                                <property name="id">name</property>
+                                                <property name="halign">center</property>
+                                              </object>
+                                            </child>
+                                            <child>
+                                              <object class="AdwLayoutSlot">
                                                 <property name="id">avatar</property>
+                                                <property name="halign">center</property>
+                                              </object>
+                                            </child>
+                                            <child>
+                                              <object class="AdwLayoutSlot">
+                                                <property name="id">wiki-line</property>
                                                 <property name="halign">center</property>
                                               </object>
                                             </child>

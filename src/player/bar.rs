@@ -44,6 +44,8 @@ mod imp {
         pub artist: TemplateChild<gtk::Label>,
         #[template_child]
         pub album: TemplateChild<gtk::Label>,
+        #[template_child]
+        pub goto_pane_hint: TemplateChild<gtk::Image>,
 
         // Centre: playback controls
         #[template_child]
@@ -107,6 +109,11 @@ mod imp {
 
             obj.bind_property("layout", &self.seekbar.get(), "visible")
                 .transform_to(|_, layout: u32| Some((layout > 0).to_value()))
+                .sync_create()
+                .build();
+
+            obj.bind_property("layout", &self.goto_pane_hint.get(), "visible")
+                .transform_to(|_, layout: u32| Some((layout < 2).to_value()))
                 .sync_create()
                 .build();
 

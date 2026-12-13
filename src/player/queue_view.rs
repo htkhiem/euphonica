@@ -1114,6 +1114,24 @@ impl LazyInit for QueueView {
                 // Already initialised (probably reopeing window from background mode)
                 self.update_stack(player.queue());
             }
+            // Highlight current song
+            let Some(model) = self.imp().sel_model.get() else {
+                return;
+            };
+            let n = model.n_items();
+            if let Some(pos) = player.queue_pos()
+                && pos < n
+            {
+                // Won't fire ListView's activate signal, but WILL
+                // fire selection-changed signal.
+                model.set_selected(pos);
+                let settings = settings_manager().child("ui");
+                if settings.boolean("auto-scroll-to-playing") {
+                    self.scroll_to_playing();
+                }
+            } else {
+                model.unselect_all();
+            }
         }
     }
 }

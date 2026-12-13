@@ -232,17 +232,7 @@ mod imp {
                 #[weak(rename_to = this)]
                 self,
                 move |_| {
-                    glib::spawn_future_local(clone!(
-                        #[weak]
-                        this,
-                        async move {
-                            if let Some(lib) = this.library.upgrade() {
-                                if let Err(e) = lib.folder_at_step(0).await {
-                                    dbg!(e);
-                                }
-                            }
-                        }
-                    ));
+                    this.obj().goto_root();
                 }
             ));
 
@@ -812,6 +802,22 @@ impl FolderView {
                 // No action for folders (just navigate)
             }
         }
+    }
+
+    /// Moved outta the home click handler so we can call from the sidebar
+    pub fn goto_root(&self) {
+        if self.library().folder_curr_idx() == 0 {
+            return;
+        }
+        glib::spawn_future_local(clone!(
+            #[weak(rename_to = this)]
+            self,
+            async move {
+                if let Err(e) = this.library().folder_at_step(0).await {
+                    dbg!(e);
+                }
+            }
+        ));
     }
 
     pub fn search_bar(&self) -> gtk::SearchBar {

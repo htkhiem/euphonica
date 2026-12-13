@@ -429,6 +429,10 @@ impl ArtistView {
         }
     }
 
+    pub fn pop(&self) {
+        self.imp().nav_view.pop();
+    }
+
     fn setup_gridview(&self, cache: Rc<Cache>, _window: &EuphonicaWindow) {
         let settings = settings_manager().child("ui");
         // Refresh upon reconnection.

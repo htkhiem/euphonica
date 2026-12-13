@@ -30,8 +30,6 @@ mod imp {
     #[template(resource = "/io/github/htkhiem/Euphonica/gtk/library/discography-album.ui")]
     pub struct DiscographyAlbum {
         #[template_child]
-        pub inner: TemplateChild<gtk::Box>,
-        #[template_child]
         pub cover: TemplateChild<ImageStack>,
         #[template_child]
         pub title_btn: TemplateChild<gtk::Button>,
@@ -49,7 +47,7 @@ mod imp {
         #[template_child]
         pub queue_split_button: TemplateChild<adw::SplitButton>,
         #[template_child]
-        pub queue_split_button_content: TemplateChild<adw::ButtonContent>,
+        pub queue_split_button_text: TemplateChild<gtk::Label>,
         #[template_child]
         pub add_to_playlist: TemplateChild<AddToPlaylistButton>,
         #[template_child]
@@ -532,7 +530,7 @@ impl DiscographyAlbum {
 
         if n_sel == 0 || n_sel as i32 == total {
             self.imp().replace_queue_text.set_label("Play all");
-            self.imp().queue_split_button_content.set_label("Queue all");
+            self.imp().queue_split_button_text.set_label("Queue all");
             let queue_split_menu = Menu::new();
             queue_split_menu.append(
                 Some("Queue all next"),
@@ -546,7 +544,7 @@ impl DiscographyAlbum {
                 .replace_queue_text
                 .set_label(format!("Play {n_sel}").as_str());
             self.imp()
-                .queue_split_button_content
+                .queue_split_button_text
                 .set_label(format!("Queue {n_sel}").as_str());
             let queue_split_menu = Menu::new();
             queue_split_menu.append(
@@ -560,13 +558,10 @@ impl DiscographyAlbum {
     }
 
     pub fn set_narrow(&self, narrow: bool) {
+        let imp = self.imp();
         // Kinda like Adwaita breakpoints but implemented ourselves to reduce nesting.
-        if narrow {
-            self.imp().inner.set_orientation(gtk::Orientation::Vertical);
-        } else {
-            self.imp()
-                .inner
-                .set_orientation(gtk::Orientation::Horizontal);
-        }
+        imp.replace_queue_text.set_visible(!narrow);
+        imp.queue_split_button_text.set_visible(!narrow);
+        imp.add_to_playlist.set_collapsed(narrow);
     }
 }

@@ -105,6 +105,15 @@
                         </child>
                       </object>
                     </child>
+                    <child>
+                      <object class="GtkImage" id="goto_pane_hint">
+                        <style>
+                          <class name="dimmed"/>
+                        </style>
+                        <property name="visible">false</property>
+                        <property name="icon-name">right-symbolic</property>
+                      </object>
+                    </child>
                   </object>
                 </child>
               </object>

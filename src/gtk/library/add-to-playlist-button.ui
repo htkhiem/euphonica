@@ -13,7 +13,7 @@
               <property name="child">
                 <object class="GtkListView" id="options">
                   <style>
-                    <class name="radius-6"/>
+                    <class name="border-radius-6"/>
                   </style>
                   <property name="single-click-activate">false</property>
                 </object>

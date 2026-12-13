@@ -511,6 +511,10 @@ impl AlbumView {
         }
     }
 
+    pub fn pop(&self) {
+        self.imp().nav_view.pop();
+    }
+
     fn setup_gridview(&self, library: &Library, cache: Rc<Cache>) {
         let settings = settings_manager().child("ui");
         // Setup search bar

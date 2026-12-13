@@ -15,8 +15,9 @@ use crate::{
         utils::get_best_image,
     },
     utils::{
-        APP_THREAD_POOL, RegisteredImageBundle, get_app_cache_path, get_image_cache_path,
-        register_image_as_failure, save_and_register_image, settings_manager,
+        APP_THREAD_POOL, RegisteredImage, RegisteredImageBundle, get_app_cache_path,
+        get_image_cache_path, register_image_as_failure, save_and_register_image,
+        save_and_register_single_image, settings_manager,
     },
     window::EuphonicaWindow,
 };
@@ -28,12 +29,13 @@ use gtk::{
     gio,
     glib::{self, clone},
 };
-use image::ImageReader;
+use image::{DynamicImage, ImageReader};
 use lru::LruCache;
 use mpd::song::Song as SongInfo;
 use once_cell::sync::Lazy;
 use std::{cmp, num::NonZeroUsize};
 use std::{
+    cell::RefCell,
     fmt,
     fs::create_dir_all,
     rc::Rc,
@@ -138,8 +140,8 @@ fn set_image_internal(
         .map_err(|_| Error::UnknownFormat)?;
 
     let bundle = save_and_register_image(dyn_img, key, key_prefix, additional_keys);
-    let hires_tex = bundle.hires.take_texture()?;
-    let thumb_tex = bundle.thumb.take_texture()?;
+    let hires_tex = bundle.hires.take_texture(false)?;
+    let thumb_tex = bundle.thumb.take_texture(false)?;
 
     {
         let mut cache = IMAGE_CACHE.lock().unwrap();
@@ -227,6 +229,49 @@ fn read_texture_from_name(name: &str) -> Result<gdk::Texture> {
     res.push(name);
 
     gdk::Texture::from_filename(res).map_err(Error::from)
+}
+
+/// Fetch (or retrieve from cache) an artist logo from `logo_url`.
+/// Logos are usually transparent, so the alpha channel is preserved all
+/// the way through the cache.
+fn get_artist_logo_internal(name: &str, logo_url: &str) -> Result<Option<Texture>> {
+    // Check the DB & on-disk cache first. An empty-string entry means we've
+    // failed to download the logo before, so don't try again.
+    match get_image_internal(name, Some("artist_logo"), false) {
+        Ok(Some(tex)) => return Ok(Some(tex)),
+        Ok(None) => {}
+        Err(Error::PriorFailure) => return Ok(None),
+        Err(e) => return Err(e),
+    }
+
+    // Not available locally -> download & decode
+    let metas = [models::ImageMeta {
+        size: models::ImageSize::ExtraLarge,
+        url: logo_url.to_owned(),
+    }];
+    let dyn_img = match get_best_image(&metas) {
+        Ok(img) => img,
+        Err(e) => {
+            dbg!(e);
+            register_image_as_failure(name, Some("artist_logo"));
+            return Ok(None);
+        }
+    };
+
+    if dyn_img.width() == 0 || dyn_img.height() == 0 {
+        register_image_as_failure(name, Some("artist_logo"));
+        return Ok(None);
+    }
+    let img: DynamicImage = dyn_img.into_rgba8().into();
+
+    let file_name =
+        save_and_register_single_image(&img, name, Some("artist_logo"), false, true);
+    let tex = RegisteredImage {
+        name: file_name,
+        img: RefCell::new(Some(img)),
+    }
+    .take_texture(true)?;
+    Ok(Some(tex))
 }
 
 #[inline]
@@ -1151,6 +1196,21 @@ impl Cache {
         }
 
         Ok(None)
+    }
+
+    /// Try to get a logo image for the given artist, downloaded from
+    /// `logo_url` (typically sourced from TheAudioDB) and cached on disk.
+    /// The returned texture preserves alpha (logos are usually transparent).
+    pub async fn get_artist_logo(
+        self: Rc<Self>,
+        name: String,
+        logo_url: String,
+    ) -> Result<Option<Texture>> {
+        APP_THREAD_POOL
+            .push_future(move || get_artist_logo_internal(&name, &logo_url))
+            .expect("get_artist_logo: threadpool error")
+            .await
+            .expect("get_artist_logo: threadpool error")
     }
 
     pub async fn get_playlist_cover(

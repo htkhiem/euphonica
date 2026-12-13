@@ -186,6 +186,12 @@
             <property name="subtitle" translatable="true">Show earlier releases first. Requires relaunch.</property>
           </object>
         </child>
+        <child>
+          <object class="AdwSwitchRow" id="artist_show_logo">
+            <property name="title" translatable="true">Show artist logo</property>
+            <property name="subtitle" translatable="true">Display the artist's logo image instead of the plain text title, when available.</property>
+          </object>
+        </child>
       </object>
     </child>
     <child>
