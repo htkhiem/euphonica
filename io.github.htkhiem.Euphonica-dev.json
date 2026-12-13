@@ -83,7 +83,8 @@
             "builddir": true,
             "buildsystem": "meson",
             "config-opts": [
-                "--buildtype=debug"
+                "--buildtype=debug",
+                " -Dprofile=dev"
             ],
             "sources": [
                 {
