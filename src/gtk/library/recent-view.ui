@@ -40,77 +40,65 @@
                 </child>
               </object>
             </child>
+
             <property name="content">
               <object class="AdwMultiLayoutView" id="multi_layout_view">
                 <child type="greeting">
-                  <object class="GtkBox">
-                    <property name="orientation">1</property>
-                    <property name="spacing">12</property>
+                  <object class="GtkLabel" id="greeting">
+                    <property name="halign">start</property>
+                    <style>
+                      <class name="title-1"/>
+                    </style>
+                    <!-- Good morning, good afternoon, good evening -->
+                    <!-- Rare todo: customisable greetings? -->
+                  </object>
+                </child>
+
+                <child type="library-stats">
+                  <object class="AdwWrapBox" id="library_stats">
+                    <property name="child-spacing">6</property>
+                    <property name="line-spacing">6</property>
                     <child>
-                      <object class="GtkLabel" id="greeting">
-                        <!-- Good morning, good afternoon, good evening -->
-                        <!-- Rare todo: customisable greetings? -->
+                      <object class="GtkButton" id="albums_badge">
                         <style>
-                          <class name="title-1"/>
+                          <class name="accent"/>
                         </style>
+                        <child>
+                          <object class="AdwButtonContent" id="albums_count">
+                            <property name="icon-name">library-music-symbolic</property>
+                            <property name="label">0</property>
+                          </object>
+                        </child>
                       </object>
                     </child>
                     <child>
-                      <object class="AdwWrapBox">
-                        <property name="line-homogeneous">true</property>
-                        <property name="child-spacing">6</property>
-                        <property name="line-spacing">6</property>
-                        <property name="justify">0</property>
-                        <property name="align">0.5</property>
+                      <object class="GtkButton" id="artists_badge">
+                        <style>
+                          <class name="accent"/>
+                        </style>
                         <child>
-                          <object class="GtkButton" id="albums_badge">
-                            <style>
-                              <class name="pill"/>
-                            </style>
-                            <child>
-                              <object class="AdwButtonContent" id="albums_count">
-                                <property name="icon-name">library-music-symbolic</property>
-                                <property name="label">0</property>
-                              </object>
-                            </child>
+                          <object class="AdwButtonContent" id="artists_count">
+                            <property name="icon-name">music-artist-symbolic</property>
+                            <property name="label">0</property>
                           </object>
                         </child>
-
+                      </object>
+                    </child>
+                    <child>
+                      <object class="GtkButton" id="songs_badge">
+                        <style>
+                          <class name="accent"/>
+                        </style>
                         <child>
-                          <object class="GtkButton" id="artists_badge">
-                            <style>
-                              <class name="pill"/>
-                            </style>
-                            <child>
-                              <object class="AdwButtonContent" id="artists_count">
-                                <property name="icon-name">music-artist-symbolic</property>
-                                <property name="label">0</property>
-                              </object>
-                            </child>
+                          <object class="AdwButtonContent" id="songs_count">
+                            <property name="icon-name">music-note-single-symbolic</property>
+                            <property name="label">0</property>
                           </object>
                         </child>
-
-                        <child>
-                          <object class="GtkButton" id="songs_badge">
-                            <style>
-                              <class name="pill"/>
-                            </style>
-                            <child>
-                              <object class="AdwButtonContent" id="songs_count">
-                                <property name="icon-name">music-note-single-symbolic</property>
-                                <property name="label">0</property>
-                              </object>
-                            </child>
-                          </object>
-                        </child>
-
-                        <!-- might display later: elapsed playback time, total DB play time, last DB update timestamp -->
-
                       </object>
                     </child>
                   </object>
                 </child>
-
                 <!-- Rediscover section consists of album and artist subections.
                     In the narrow layout they're horizontally scrollable rows just like the old Recent View Album and Artist sections.
                     Starting from the medium layout they're expanded to reflowing grids.
@@ -128,7 +116,7 @@
                         <property name="start-widget">
                           <object class="GtkLabel">
                             <style>
-                              <class name="title-2"/>
+                              <class name="title-4"/>
                             </style>
                             <property name="label" translatable="true">Rediscover</property>
                           </object>
@@ -318,7 +306,7 @@
                             <child>
                               <object class="GtkLabel">
                                 <style>
-                                  <class name="title-2"/>
+                                  <class name="title-4"/>
                                 </style>
                                 <property name="label" translatable="true">Recent</property>
                               </object>
@@ -440,14 +428,18 @@
 
                             <child>
                               <object class="AdwLayoutSlot">
-                                <property name="margin-start">6</property>
-                                <property name="margin-end">6</property>
                                 <property name="id">greeting</property>
+                                <property name="margin-start">12</property>
+                                <property name="margin-end">12</property>
                               </object>
                             </child>
 
                             <child>
-                              <object class="GtkSeparator"/>
+                              <object class="AdwLayoutSlot">
+                                <property name="id">library-stats</property>
+                                <property name="margin-start">12</property>
+                                <property name="margin-end">12</property>
+                              </object>
                             </child>
 
                             <!-- For now there's only Rediscover -->
@@ -483,8 +475,19 @@
                         <property name="orientation">1</property>
                         <property name="spacing">12</property>
                         <child>
-                          <object class="AdwLayoutSlot">
-                            <property name="id">greeting</property>
+                          <object class="GtkCenterBox">
+                            <property name="margin-start">12</property>
+                            <property name="margin-end">12</property>
+                            <property name="start-widget">
+                              <object class="AdwLayoutSlot">
+                                <property name="id">greeting</property>
+                              </object>
+                            </property>
+                            <property name="end-widget">
+                              <object class="AdwLayoutSlot">
+                                <property name="id">library-stats</property>
+                              </object>
+                            </property>
                           </object>
                         </child>
                         <child>
@@ -538,12 +541,6 @@
                             <property name="hexpand">true</property>
                             <property name="spacing">12</property>
                             <property name="orientation">1</property>
-
-                            <child>
-                              <object class="AdwLayoutSlot">
-                                <property name="id">greeting</property>
-                              </object>
-                            </child>
 
                             <child>
                               <object class="AdwLayoutSlot">
