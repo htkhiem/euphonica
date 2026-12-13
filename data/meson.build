@@ -1,5 +1,13 @@
+# i18n.merge_file doesn't do @VAR substitutions so we have to do it ourselves first.
+desktop_conf = configuration_data()
+desktop_conf.set('ICON', application_id)
+
 desktop_file = i18n.merge_file(
-  input: 'io.github.htkhiem.Euphonica.desktop.in',
+  input: configure_file(
+    input: 'io.github.htkhiem.Euphonica.desktop.in',
+    output: 'io.github.htkhiem.Euphonica.desktop.iconsub',
+    configuration: desktop_conf,
+  ),
   output: 'io.github.htkhiem.Euphonica.desktop',
   type: 'desktop',
   po_dir: '../po',

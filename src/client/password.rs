@@ -8,7 +8,8 @@ pub fn get_mpd_password_schema() -> Schema {
     let mut attributes = HashMap::new();
     attributes.insert("type", SchemaAttributeType::String);
 
-    Schema::new(APPLICATION_ID, SchemaFlags::NONE, attributes)
+    // Follow settings.rs: share creds with release build
+    Schema::new(APPLICATION_ID.trim_end_matches(".Devel"), SchemaFlags::NONE, attributes)
 }
 
 pub fn get_mpd_password() -> Result<Option<String>, GError> {

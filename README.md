@@ -178,10 +178,21 @@ For using Euphonica as a traditional MPD client, please see the [wiki article](h
   git clone https://github.com/htkhiem/euphonica.git
   cd euphonica
   git submodule update --init
-  meson setup build --buildtype=release
   ```
 
-  3. Compile & install (will require root privileges)
+  3. Set up build folder:
+
+  ```bash
+  # Release mode enables compiler optimisations & strips debug symbols.
+  # Will take significantly longer to build.
+  meson setup build --buildtype=release -Dprofile=default --reconfigure
+
+  # Dev mode: willbuild with debug symbols + skip optimisations
+  # for quicker builds. Birb also gets a hard hat :)
+  meson setup build --buildtype=debug -Dprofile=dev --reconfigure
+  ```
+
+  4. Compile & install (will require root privileges)
 
   ```bash
   cd build
