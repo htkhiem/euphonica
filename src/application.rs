@@ -23,7 +23,7 @@ use crate::{
     cache::Cache,
     client::{Error as ClientError, MpdWrapper, Result as ClientResult},
     common::ConnectionState,
-    config::VERSION,
+    config::{APPLICATION_ID, VERSION},
     library::Library,
     onboarding::EuphonicaOnboardingWindow,
     player::{Player, get_next_replaygain},
@@ -804,7 +804,7 @@ impl EuphonicaApplication {
         let window = self.active_window().unwrap();
         let about = adw::AboutDialog::builder()
             .application_name("Euphonica")
-            .application_icon("io.github.htkhiem.Euphonica")
+            .application_icon(APPLICATION_ID)
             .developer_name("htkhiem2000")
             .version(VERSION)
             .developers(vec!["htkhiem2000", "ShadiestGoat", "sonicv6"])
