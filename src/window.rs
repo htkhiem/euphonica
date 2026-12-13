@@ -222,8 +222,6 @@ mod imp {
         pub bg_task_count: TemplateChild<gtk::Label>,
 
         #[template_child]
-        pub icon: TemplateChild<gtk::Image>,
-        #[template_child]
         pub sidebar: TemplateChild<Sidebar>,
 
         // Bottom bar
@@ -1545,10 +1543,11 @@ impl EuphonicaWindow {
     }
 
     fn handle_connection_state(&self, state: ConnectionState) {
+        let imp = self.imp();
         match state {
             ConnectionState::ConnectionRefused => {
-                self.imp().icon.set_tooltip_text(Some("Not connected"));
-                self.imp().icon.add_css_class("dimmed");
+                imp.menu_btn.set_tooltip_text(Some("Not connected"));
+                imp.menu_btn.set_icon_name("birb-warning-symbolic");
                 let conn_settings = utils::settings_manager().child("client");
                 self.show_error_dialog(
                     "Connection refused",
@@ -1561,8 +1560,8 @@ impl EuphonicaWindow {
                 );
             }
             ConnectionState::SocketNotFound => {
-                self.imp().icon.set_tooltip_text(Some("Not connected"));
-                self.imp().icon.add_css_class("dimmed");
+                imp.menu_btn.set_tooltip_text(Some("Not connected"));
+                imp.menu_btn.set_icon_name("birb-warning-symbolic");
                 let conn_settings = utils::settings_manager().child("client");
                 self.show_error_dialog(
                     "Socket not found",
@@ -1574,8 +1573,8 @@ impl EuphonicaWindow {
                 );
             }
             ConnectionState::WrongPassword => {
-                self.imp().icon.set_tooltip_text(Some("Unauthenticated"));
-                self.imp().icon.add_css_class("dimmed");
+                imp.menu_btn.set_tooltip_text(Some("Unauthenticated"));
+                imp.menu_btn.set_icon_name("birb-warning-symbolic");
                 self.show_error_dialog(
                     "Incorrect password",
                     "MPD has refused the provided password. Please note that if your MPD instance is not password-protected, providing one will also cause this error.",
@@ -1583,8 +1582,8 @@ impl EuphonicaWindow {
                 );
             }
             ConnectionState::Unauthenticated => {
-                self.imp().icon.set_tooltip_text(Some("Not connected"));
-                self.imp().icon.add_css_class("dimmed");
+                imp.menu_btn.set_tooltip_text(Some("Not connected"));
+                imp.menu_btn.set_icon_name("birb-warning-symbolic");
                 self.show_error_dialog(
                     "Authentication Failed",
                     "No stored password with sufficient privileges could be found to authenticate with MPD. Please ensure that you have a running secret service, your login keyring is unlocked, and an MPD password with admin privileges have been set.",
@@ -1592,8 +1591,8 @@ impl EuphonicaWindow {
                 );
             }
             ConnectionState::CredentialStoreError => {
-                self.imp().icon.set_tooltip_text(Some("Unauthenticated"));
-                self.imp().icon.add_css_class("dimmed");
+                imp.menu_btn.set_tooltip_text(Some("Unauthenticated"));
+                imp.menu_btn.set_icon_name("birb-warning-symbolic");
                 self.show_error_dialog(
                     "Credential Store Error",
                     "Your MPD instance requires a password, but Euphonica could not access your default credential store to retrieve it. Please ensure that it has been unlocked before starting Euphonica.",
@@ -1601,15 +1600,14 @@ impl EuphonicaWindow {
                 );
             }
             ConnectionState::Connecting => {
-                self.imp().icon.add_css_class("dimmed");
-                let imp = self.imp();
-                imp.icon.set_tooltip_text(Some("Connecting"));
+                imp.menu_btn.set_icon_name("birb-warning-symbolic");
+                imp.menu_btn.set_tooltip_text(Some("Connecting"));
                 imp.should_populate_visible.set(false);
             }
             ConnectionState::Connected => {
-                self.imp().icon.remove_css_class("dimmed");
-                let imp = self.imp();
-                imp.icon.set_tooltip_text(Some("Connected"));
+                imp.menu_btn
+                    .set_icon_name("birb-symbolic");
+                imp.menu_btn.set_tooltip_text(Some("Connected"));
                 imp.should_populate_visible.set(true);
                 // Initialise content for the currently-visible view
                 self.maybe_populate_visible();

@@ -49,24 +49,35 @@
                       <object class="AdwToolbarView">
                         <child type="top">
                           <object class="AdwHeaderBar">
-                            <property name="title-widget">
-                              <object class="GtkImage" id="icon">
-                                <property name="icon-name">io.github.htkhiem.Euphonica-symbolic</property>
-                                <property name="pixel-size">16</property>
-                                <style>
-                                  <!-- Dim when connection state is not Connected -->
-                                  <class name="dimmed"/>
-                                </style>
+                            <property name="show-title">false</property>
+
+                            <!-- PLACEHOLDERS: to be implemented by that browser-like nav PR. -->
+
+                            <!-- <child type="start">
+                              <object class="GtkButton" id="back_btn">
+                                <property name="icon-name">go-previous-symbolic</property>
+                                <property name="tooltip-text" translatable="true">Back</property>
+                                <property name="sensitive">false</property>
                               </object>
-                            </property>
+                            </child>
+
+                            <child type="start">
+                              <object class="GtkButton" id="forward_btn">
+                                <property name="icon-name">go-next-symbolic</property>
+                                <property name="tooltip-text" translatable="true">Forward</property>
+                                <property name="sensitive">false</property>
+                              </object>
+                            </child> -->
+
                             <child type="end">
                               <object class="GtkMenuButton" id="menu_btn">
                                 <property name="primary">True</property>
-                                <property name="icon-name">open-menu-symbolic</property>
+                                <property name="icon-name">birb-symbolic</property>
                                 <property name="tooltip-text" translatable="yes">Menu</property>
                                 <property name="menu-model">primary_menu</property>
                               </object>
                             </child>
+
                           </object>
                         </child>
                         <property name="content">

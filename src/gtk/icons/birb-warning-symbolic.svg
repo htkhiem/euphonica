@@ -1,0 +1,56 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" xml:space="preserve" width="16" height="16">
+  <defs>
+    <path id="I" d="M0 0h192v152H0z"/>
+    <path id="a" fill="none" d="M0 0h19.2v19.2H0z"/>
+    <path id="b" fill="#fff" d="M0 0h19.2v19.2H0z"/>
+    <path id="e" fill="url(#v)" d="M100.55 59.54a.4.4 0 0 0-.2.18L86.64 91.07l-.4.83c-.22.45-.51 1-.73 1.27a6 6 0 0 1-1.55 1.4c-3.77 2.29-11.14 5.94-11.14 5.94a.35.35 0 0 0-.15.47c.08.17.3.24.47.15 0 0 7.35-3.63 11.19-5.97a6.5 6.5 0 0 0 2.54-2.95c.24-.48.4-.86.4-.86h.01L101 60a.35.35 0 0 0-.18-.46.4.4 0 0 0-.27 0m0 0"/>
+    <path id="k" d="M5.59 1.6h-.22l-.18.02h-.11l-.12.02-.04.01-.11.02-.1.02-.09.02-.06.02-.1.03-.09.03h-.03l-.12.06H4.2l-.12.06-.02.01-.1.06-.03.01-.09.06-.04.03-.07.06-.11.08-.05.05-.06.05-.05.06-.03.03-.06.07-.03.04-.07.09-.07.1-.06.1-.11.23-.05.11-.05.11-.04.13-.11.47v.03l-.01.06-.03.2v.07l-.02.13s-.58.25-.83.59c-.24.33-.29.61-.29.61s.13.17.63.13l.68-.06.13.23a4.8 4.8 0 0 0-.42 3.42 7.1 7.1 0 0 0 7.14 5.47 10 10 0 0 0 3.23-.57c.47 1.34 1.14 2.68 1.73 2.36q.32-.18.3-.59c.55.74 1.2 1.34 1.92 1.58 1.8.6-.45-2.28-2.1-4.21l-.15.03s-.6.02-1.54-.17c-.93-.2-2.25-.6-3.78-1.45a4.1 4.1 0 0 1-2.23-3.94 3.7 3.7 0 0 1 1.8-2.98 6 6 0 0 0-.86-1.89l-.1-.13-.1-.13h-.01l-.11-.12-.1-.11-.02-.01-.26-.22-.12-.09-.03-.02h-.02L7.1 2h-.02l-.15-.1-.06-.02-.2-.1-.09-.02h-.02l-.07-.03-.04-.01-.05-.01-.07-.02h-.02l-.1-.03-.1-.02h-.07l-.03-.01h-.03l-.07-.01H5.9l-.1-.02h-.1zm-.28 2c.4 0 .7.37.7.82s-.3.82-.7.82-.71-.37-.71-.82.32-.82.7-.82m3.97 2.16a3 3 0 0 0-1.14 2.1c-.1 1.08.3 2.22 1.7 2.99a13 13 0 0 0 3.52 1.34c.43.09 1.01.46.97.14-.13-1.23-.73-3.73-2.34-4.96-.86-.65-2.71-1.6-2.71-1.6m0 0"/>
+    <path id="i" d="M0 0h19.2v19.2H0z"/>
+    <g id="w">
+      <use xlink:href="#a"/>
+      <use xlink:href="#b"/>
+    </g>
+    <g id="G" mask="url(#c)">
+      <g clip-path="url(#d)" transform="translate(-166.4 -14.4)">
+        <use xlink:href="#e"/>
+      </g>
+    </g>
+    <g id="E">
+      <use xlink:href="#a"/>
+      <use xlink:href="#b"/>
+    </g>
+    <g id="H" mask="url(#l)">
+      <g clip-path="url(#m)" transform="translate(-166.4 -14.4)">
+        <use xlink:href="#e" style="fill:url(#o)"/>
+      </g>
+    </g>
+    <radialGradient id="v" cx="85.89" cy="241.37" r="14.2" gradientTransform="rotate(22.1 756.22 240.65)scale(.92037 1.46636)" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#fff"/>
+      <stop offset="1" stop-color="#fff" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="o" cx="85.89" cy="241.37" r="14.2" gradientTransform="rotate(22.1 756.22 240.65)scale(.92037 1.46636)" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#fff"/>
+      <stop offset="1" stop-color="#fff" stop-opacity="0"/>
+    </radialGradient>
+    <clipPath id="d">
+      <use xlink:href="#I"/>
+    </clipPath>
+    <clipPath id="m">
+      <use xlink:href="#I"/>
+    </clipPath>
+    <filter id="x" width="1" height="1" x="0" y="0">
+      <feColorMatrix color-interpolation-filters="sRGB" values="0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 -1 1"/>
+    </filter>
+    <filter id="F" width="1" height="1" x="0" y="0">
+      <feColorMatrix color-interpolation-filters="sRGB" values="0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 -1 1"/>
+    </filter>
+    <mask id="c">
+      <use xlink:href="#b"/>
+    </mask>
+    <mask id="l">
+      <use xlink:href="#b"/>
+    </mask>
+  </defs>
+  <path fill="#ff7800" d="M9 7.5c-.83 0-1.5.67-1.5 1.5v5c0 .83.67 1.5 1.5 1.5h5c.83 0 1.5-.67 1.5-1.5V9c0-.83-.67-1.5-1.5-1.5Zm1.5 1h2V11s0 .5-.5.5h-1c-.5 0-.5-.5-.5-.5Zm.5 4h1c.28 0 .5.22.5.5v1a.5.5 0 0 1-.5.5h-1a.5.5 0 0 1-.5-.5v-1c0-.28.22-.5.5-.5m0 0" class="warning"/>
+  <path d="M3.94 0C2.07.02 1.3 1.52 1.19 2.85L0 3.65l1.31.31S.22 8.04 2.63 10.9C3.7 12.16 5.35 12.68 7 12.83V9.59A4.3 4.3 0 0 1 5.64 7c-.09-.86.15-1.64.5-2.29.34-.67.81-1.2 1.18-1.58C6.99 2 6.09-.02 3.94 0M3.8 2.03a.75.75 0 0 1 .75.75.75.75 0 0 1-.75.75.75.75 0 0 1-.74-.75.75.75 0 0 1 .74-.75M7.87 4l.01.01c-.3.3-.62.7-.86 1.17a3 3 0 0 0-.39 1.72q.05.53.37 1.1V7h4.47a5 5 0 0 0-.45-.6 8.5 8.5 0 0 0-3.15-2.41" style="fill:#2e3436;fill-opacity:1;stroke:none;stroke-width:0"/>
+</svg>
