@@ -586,7 +586,6 @@
                                 </property>
                                 <property name="content">
                                   <object class="AdwClamp">
-                                    <property name="margin-top">12</property>
                                     <property name="margin-start">6</property>
                                     <property name="margin-end">6</property>
                                     <property name="maximum-size">1600</property>
