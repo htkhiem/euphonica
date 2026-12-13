@@ -116,17 +116,6 @@
                         </child>
                       </object>
                     </child>
-                    <child type="end">
-                      <object class="GtkButton" id="now_playing_button">
-                        <style>
-                          <class name="suggested-action"/>
-                        </style>
-                        <property name="visible" bind-source="queue_pane_view" bind-property="collapsed" bind-flags="sync-create"/>
-                        <property name="action-name">navigation.push</property>
-                        <property name="action-target">'now_playing'</property>
-                        <property name="icon-name">play-symbolic</property>
-                      </object>
-                    </child>
                   </object>
                 </child>
                 <child type="top">
