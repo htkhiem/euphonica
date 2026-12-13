@@ -207,7 +207,7 @@ mod imp {
         pub stack: TemplateChild<gtk::Stack>,
         // Sidebar
         #[template_child]
-        pub pending_tasks_btn: TemplateChild<gtk::MenuButton>,
+        pub pending_tasks: TemplateChild<gtk::Box>,
         #[template_child]
         pub pending_fg_stack: TemplateChild<gtk::Stack>,
         #[template_child]
@@ -221,8 +221,6 @@ mod imp {
         #[template_child]
         pub bg_task_count: TemplateChild<gtk::Label>,
 
-        #[template_child]
-        pub title: TemplateChild<adw::WindowTitle>,
         #[template_child]
         pub sidebar: TemplateChild<Sidebar>,
 
@@ -390,7 +388,6 @@ mod imp {
                 .unwrap();
             let theme_selector = ThemeSelector::new();
             primary_menu.add_child(&theme_selector, "theme_selector");
-
             theme_selector.connect_closure(
                 "changed",
                 false,
@@ -423,6 +420,8 @@ mod imp {
                     }
                 ),
             );
+
+            primary_menu.add_child(&self.pending_tasks.get(), "pending_tasks");
 
             settings
                 .bind("use-album-art-as-bg", obj, "use-album-art-bg")
@@ -1544,9 +1543,11 @@ impl EuphonicaWindow {
     }
 
     fn handle_connection_state(&self, state: ConnectionState) {
+        let imp = self.imp();
         match state {
             ConnectionState::ConnectionRefused => {
-                self.imp().title.set_subtitle("Not connected");
+                imp.menu_btn.set_tooltip_text(Some("Not connected"));
+                imp.menu_btn.set_icon_name("birb-warning-symbolic");
                 let conn_settings = utils::settings_manager().child("client");
                 self.show_error_dialog(
                     "Connection refused",
@@ -1559,7 +1560,8 @@ impl EuphonicaWindow {
                 );
             }
             ConnectionState::SocketNotFound => {
-                self.imp().title.set_subtitle("Not connected");
+                imp.menu_btn.set_tooltip_text(Some("Not connected"));
+                imp.menu_btn.set_icon_name("birb-warning-symbolic");
                 let conn_settings = utils::settings_manager().child("client");
                 self.show_error_dialog(
                     "Socket not found",
@@ -1571,7 +1573,8 @@ impl EuphonicaWindow {
                 );
             }
             ConnectionState::WrongPassword => {
-                self.imp().title.set_subtitle("Unauthenticated");
+                imp.menu_btn.set_tooltip_text(Some("Unauthenticated"));
+                imp.menu_btn.set_icon_name("birb-warning-symbolic");
                 self.show_error_dialog(
                     "Incorrect password",
                     "MPD has refused the provided password. Please note that if your MPD instance is not password-protected, providing one will also cause this error.",
@@ -1579,7 +1582,8 @@ impl EuphonicaWindow {
                 );
             }
             ConnectionState::Unauthenticated => {
-                self.imp().title.set_subtitle("Not connected");
+                imp.menu_btn.set_tooltip_text(Some("Not connected"));
+                imp.menu_btn.set_icon_name("birb-warning-symbolic");
                 self.show_error_dialog(
                     "Authentication Failed",
                     "No stored password with sufficient privileges could be found to authenticate with MPD. Please ensure that you have a running secret service, your login keyring is unlocked, and an MPD password with admin privileges have been set.",
@@ -1587,7 +1591,8 @@ impl EuphonicaWindow {
                 );
             }
             ConnectionState::CredentialStoreError => {
-                self.imp().title.set_subtitle("Unauthenticated");
+                imp.menu_btn.set_tooltip_text(Some("Unauthenticated"));
+                imp.menu_btn.set_icon_name("birb-warning-symbolic");
                 self.show_error_dialog(
                     "Credential Store Error",
                     "Your MPD instance requires a password, but Euphonica could not access your default credential store to retrieve it. Please ensure that it has been unlocked before starting Euphonica.",
@@ -1595,13 +1600,14 @@ impl EuphonicaWindow {
                 );
             }
             ConnectionState::Connecting => {
-                let imp = self.imp();
-                imp.title.set_subtitle("Connecting");
+                imp.menu_btn.set_icon_name("birb-warning-symbolic");
+                imp.menu_btn.set_tooltip_text(Some("Connecting"));
                 imp.should_populate_visible.set(false);
             }
             ConnectionState::Connected => {
-                let imp = self.imp();
-                imp.title.set_subtitle("Connected");
+                imp.menu_btn
+                    .set_icon_name("birb-symbolic");
+                imp.menu_btn.set_tooltip_text(Some("Connected"));
                 imp.should_populate_visible.set(true);
                 // Initialise content for the currently-visible view
                 self.maybe_populate_visible();
@@ -2076,15 +2082,6 @@ impl EuphonicaWindow {
         // Bind client state to app name widget
         let client = self.downcast_application().get_client();
         let state = client.get_client_state();
-
-        state
-            .bind_property(
-                "has-pending",
-                &self.imp().pending_tasks_btn.get(),
-                "visible",
-            )
-            .sync_create()
-            .build();
 
         state
             .bind_property(
