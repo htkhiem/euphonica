@@ -67,6 +67,8 @@ mod imp {
         pub artist_collapse_discography_albums: TemplateChild<adw::SwitchRow>,
         #[template_child]
         pub artist_sort_discography_years_asc: TemplateChild<adw::SwitchRow>,
+        #[template_child]
+        pub artist_show_logo: TemplateChild<adw::SwitchRow>,
 
         #[template_child]
         pub show_seek_btns: TemplateChild<adw::SwitchRow>,
@@ -282,6 +284,9 @@ impl UIPreferences {
                 &imp.artist_sort_discography_years_asc.get(),
                 "active",
             )
+            .build();
+        ui_settings
+            .bind("artist-show-logo", &imp.artist_show_logo.get(), "active")
             .build();
         let use_album_art_as_bg = imp.use_album_art_as_bg.get();
         let bg_blur_radius = imp.bg_blur_radius.get();

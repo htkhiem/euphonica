@@ -55,6 +55,10 @@ mod imp {
         #[template_child]
         pub name: TemplateChild<gtk::Label>,
         #[template_child]
+        pub logo_stack: TemplateChild<gtk::Stack>,
+        #[template_child]
+        pub logo_picture: TemplateChild<gtk::Picture>,
+        #[template_child]
         pub wiki_line: TemplateChild<adw::WrapBox>,
         #[template_child]
         pub artist_type: TemplateChild<gtk::Label>,
@@ -123,6 +127,20 @@ mod imp {
         pub mbid: TemplateChild<gtk::LinkButton>,
         #[template_child]
         pub copy_mbid: TemplateChild<gtk::Button>,
+        #[template_child]
+        pub website_row: TemplateChild<gtk::CenterBox>,
+        #[template_child]
+        pub website: TemplateChild<gtk::LinkButton>,
+        #[template_child]
+        pub website_label: TemplateChild<gtk::Label>,
+        #[template_child]
+        pub gender_row: TemplateChild<gtk::CenterBox>,
+        #[template_child]
+        pub gender: TemplateChild<gtk::Label>,
+        #[template_child]
+        pub mood_row: TemplateChild<gtk::CenterBox>,
+        #[template_child]
+        pub mood: TemplateChild<gtk::Label>,
 
         // #[template_child]
         // pub all_songs_btn: TemplateChild<gtk::ToggleButton>,
@@ -165,6 +183,11 @@ mod imp {
         pub avatar_set_id: RefCell<Option<SignalHandlerId>>,
         pub avatar_cleared_id: RefCell<Option<SignalHandlerId>>,
         pub update_meta_handle: RefCell<Option<glib::JoinHandle<()>>>,
+        pub logo_fetch_handle: RefCell<Option<glib::JoinHandle<()>>>,
+        pub logo_url: RefCell<Option<String>>,
+        pub logo_tex: RefCell<Option<gdk::Texture>>,
+        pub genre_names: RefCell<FxHashSet<String>>,
+        pub ui_settings: OnceCell<gio::Settings>,
         pub cache: OnceCell<Rc<Cache>>,
         #[derivative(Default(value = "Cell::new(true)"))]
         pub selecting_all: Cell<bool>, // Enables queuing all songs from this artist efficiently
@@ -393,11 +416,24 @@ mod imp {
             // Set up discography subview
             self.update_discography_sort_func(); // no matter what I did connect_changed() didn't fire so this will require a reboot...
 
+            let ui_settings = settings_manager().child("ui");
+            ui_settings.connect_changed(Some("artist-show-logo"), clone!(
+                #[weak(rename_to = this)]
+                self,
+                move |_, _| {
+                    this.obj().on_logo_setting_changed();
+                }
+            ));
+            // Keep the settings instance alive so the signal stays connected.
+            let _ = self.ui_settings.set(ui_settings);
+
             self.multi_layout_view.connect_layout_name_notify(clone!(
                 #[weak(rename_to = this)]
                 self,
                 move |_| {
                     this.update_discography_layout();
+                    // Only show logo in layouts larger than "narrow".
+                    this.obj().apply_logo_page();
                 }
             ));
 
@@ -826,6 +862,10 @@ impl ArtistContentView {
                 self.set_show_meta(false);
                 self.imp().tags_widget.remove_all(false);
                 self.imp().meta_last_updated.set_visible(false);
+                self.imp().website_row.set_visible(false);
+                self.imp().gender_row.set_visible(false);
+                self.imp().mood_row.set_visible(false);
+                self.schedule_logo(None);
             } else {
                 self.set_show_meta(true);
                 self.imp().bio_stack.show_spinner();
@@ -903,6 +943,27 @@ impl ArtistContentView {
                             self.imp().mbid_row.set_visible(false);
                         }
 
+                        // Populate website, gender & mood rows
+                        if let Some(url) = meta.url.as_deref().filter(|u| !u.is_empty()) {
+                            self.imp().website_row.set_visible(true);
+                            self.imp().website.set_uri(url);
+                            self.imp().website_label.set_label(url);
+                        } else {
+                            self.imp().website_row.set_visible(false);
+                        }
+                        if let Some(gender) = meta.gender.as_deref().filter(|g| !g.is_empty()) {
+                            self.imp().gender_row.set_visible(true);
+                            self.imp().gender.set_label(gender);
+                        } else {
+                            self.imp().gender_row.set_visible(false);
+                        }
+                        if let Some(mood) = meta.mood.as_deref().filter(|m| !m.is_empty()) {
+                            self.imp().mood_row.set_visible(true);
+                            self.imp().mood.set_label(mood);
+                        } else {
+                            self.imp().mood_row.set_visible(false);
+                        }
+
                         // Populate bio
                         self.update_bio(meta.bio.as_ref());
 
@@ -934,6 +995,13 @@ impl ArtistContentView {
                         ));
 
                         let _ = self.imp().meta.replace(Some(meta.clone()));
+                        // Merge metadata-provided genres into the genres section
+                        // (deduplicated against album-derived genres already present).
+                        for genre in meta.genres.iter() {
+                            self.add_genre(genre);
+                        }
+                        // Title area: show the artist logo if available & enabled.
+                        self.schedule_logo(meta.logo_url.clone());
                         // Metadata sync
                         let _ = self.imp().old_last_modified.replace(Some(last_modified));
                         let _ = self.imp().new_last_modified.replace(Some(last_modified));
@@ -950,11 +1018,19 @@ impl ArtistContentView {
                     Ok(None) => {
                         self.set_show_meta(false);
                         self.imp().meta_last_updated.set_visible(false);
+                        self.imp().website_row.set_visible(false);
+                        self.imp().gender_row.set_visible(false);
+                        self.imp().mood_row.set_visible(false);
+                        self.schedule_logo(None);
                         let _ = self.imp().meta.take();
                     }
                     Err(e) => {
                         self.set_show_meta(false);
                         self.imp().meta_last_updated.set_visible(false);
+                        self.imp().website_row.set_visible(false);
+                        self.imp().gender_row.set_visible(false);
+                        self.imp().mood_row.set_visible(false);
+                        self.schedule_logo(None);
                         let _ = self.imp().meta.take();
                         dbg!(e);
                     }
@@ -1400,6 +1476,145 @@ impl ArtistContentView {
         }
     }
 
+    /// Decide whether the title area shows the plain text name or the artist
+    /// logo, based on the user setting, the current layout and logo
+    /// availability.
+    fn apply_logo_page(&self) {
+        let enabled = settings_manager()
+            .child("ui")
+            .boolean("artist-show-logo");
+        // The narrow layout doesn't have the vertical space for logos;
+        // always show the text title there.
+        let narrow = self
+            .imp()
+            .multi_layout_view
+            .layout_name()
+            .map(|name| name.to_string())
+            .as_deref()
+            .is_some_and(|name| name == "narrow");
+        if enabled && !narrow && let Some(tex) = self.imp().logo_tex.borrow().clone() {
+            if let Some(artist) = self.artist() {
+                self.imp()
+                    .logo_picture
+                    .set_alternative_text(Some(artist.get_name()));
+            }
+            let (w, h) = (tex.width() as f64, tex.height() as f64);
+            // Scale the logo to a sensible display size while preserving its aspect
+            // ratio: taller-than-wide logos get their height clamped to 192px,
+            // everything else is scaled to 256px wide. Upscaling is capped at 1.5x
+            // so low res logos don't get too blurry.
+            let scale = if h > w {
+                (192.0 / h).min(1.5)
+            } else {
+                (256.0 / w).min(1.5)
+            };
+            self.imp().logo_picture.set_width_request((w * scale).round().max(1.0) as i32);
+            self.imp().logo_picture.set_height_request((h * scale).round().max(1.0) as i32);
+            self.imp().logo_picture.set_paintable(Some(&tex));
+            self.imp().logo_stack.set_visible_child_name("logo");
+        } else {
+            // Reset the requests explicitly, else the picture keeps reserving
+            // the size of the last-shown logo (e.g. the previous artist's)
+            // even while the text page is visible.
+            self.imp().logo_picture.set_width_request(-1);
+            self.imp().logo_picture.set_height_request(-1);
+            self.imp()
+                .logo_picture
+                .set_paintable(Option::<&gdk::Texture>::None);
+            self.imp().logo_stack.set_visible_child_name("text");
+        }
+    }
+
+    /// Kick off a logo fetch if we have a URL but no texture yet, and the
+    /// feature is enabled. No-op otherwise.
+    fn fetch_logo_if_needed(&self) {
+        if self.imp().logo_tex.borrow().is_some()
+            || self.imp().logo_fetch_handle.borrow().is_some()
+        {
+            return;
+        }
+        let Some(url) = self.imp().logo_url.borrow().clone() else {
+            return;
+        };
+        if !settings_manager()
+            .child("ui")
+            .boolean("artist-show-logo")
+        {
+            return; // Don't download while the feature is off.
+        }
+        let (Some(cache), Some(artist)) = (self.imp().cache.get().cloned(), self.artist()) else {
+            return;
+        };
+        let name = artist.get_name().to_owned();
+
+        let handle = glib::spawn_future_local(clone!(
+            #[weak(rename_to = this)]
+            self,
+            #[strong]
+            cache,
+            async move {
+                match cache.get_artist_logo(name.clone(), url).await {
+                    Ok(Some(tex)) => {
+                        // Only apply if we're still on the same artist.
+                        if this.artist().is_some_and(|a| a.get_name() == name) {
+                            *this.imp().logo_tex.borrow_mut() = Some(tex);
+                            this.apply_logo_page();
+                        }
+                    }
+                    Ok(None) => {}
+                    Err(e) => {
+                        dbg!(e);
+                    }
+                }
+            }
+        ));
+        *self.imp().logo_fetch_handle.borrow_mut() = Some(handle);
+    }
+
+    /// Reset the title area state for new metadata and try to fetch a logo.
+    fn schedule_logo(&self, logo_url: Option<String>) {
+        if let Some(handle) = self.imp().logo_fetch_handle.take() {
+            handle.abort();
+        }
+        *self.imp().logo_url.borrow_mut() = logo_url;
+        *self.imp().logo_tex.borrow_mut() = None;
+        self.apply_logo_page();
+        self.fetch_logo_if_needed();
+    }
+
+    fn on_logo_setting_changed(&self) {
+        self.fetch_logo_if_needed();
+        self.apply_logo_page();
+    }
+
+    /// Add a genre chip to the genres wrapbox, skipping duplicates.
+    fn add_genre(&self, genre: &str) {
+        if self.imp().genre_names.borrow().contains(genre) {
+            return;
+        }
+        if let Some(window) = self.imp().window.upgrade() {
+            let genres_box = self.imp().genres_box.get();
+            let tag = TagButton::new(
+                &Tag::new(genre.to_owned(), None, None, false, false),
+                &genres_box,
+                &window,
+                |_| {},
+            );
+            genres_box.append(&tag);
+            self.imp()
+                .genre_names
+                .borrow_mut()
+                .insert(genre.to_owned());
+            let genres_stack = self.imp().genres_stack.get();
+            if genres_stack
+                .visible_child_name()
+                .is_some_and(|name| name == "empty")
+            {
+                genres_stack.set_visible_child_name("content");
+            }
+        }
+    }
+
     pub fn bind(&self, artist: &Artist) {
         let stack = self.imp().stack.get();
         // Decide which view to show first
@@ -1442,6 +1657,7 @@ impl ArtistContentView {
 
         // Save reference to artist object
         self.imp().artist.borrow_mut().replace(artist.clone());
+        self.imp().genre_names.borrow_mut().clear();
 
         glib::spawn_future_local(clone!(
             #[weak(rename_to = this)]
@@ -1521,29 +1737,11 @@ impl ArtistContentView {
                         song_stack.show_placeholder();
                     }
 
-                    // Populate genres from albums
-                    let genres_stack = this.imp().genres_stack.get();
-                    let genres_box = this.imp().genres_box.get();
-                    let window = this.imp().window.upgrade().unwrap();
-
-                    if !all_genres.is_empty()
-                        && genres_stack
-                            .visible_child_name()
-                            .is_some_and(|name| name == "empty")
-                    {
-                        genres_stack.set_visible_child_name("content");
+                    // Populate genres from albums. Metadata-provided genres are
+                    // merged in (deduplicated) later, once update_meta() runs.
+                    for genre in &all_genres {
+                        this.add_genre(genre);
                     }
-                    all_genres
-                        .into_iter()
-                        .map(|genre| {
-                            TagButton::new(
-                                &Tag::new(genre.clone(), None, None, false, false),
-                                &genres_box,
-                                &window,
-                                |_| {},
-                            )
-                        })
-                        .for_each(|tag| genres_box.append(&tag));
 
                     // "The extra fluff later". Metadata first, avatar second: the avatar
                     // download reads the cached metadata document, so it must run after
@@ -1589,6 +1787,7 @@ impl ArtistContentView {
         self.imp().discography_stack.show_placeholder();
         self.imp().song_stack.show_placeholder();
         self.imp().genres_box.remove_all();
+        self.imp().genre_names.borrow_mut().clear();
         let genres_stack = self.imp().genres_stack.get();
         if genres_stack
             .visible_child_name()
@@ -1596,6 +1795,21 @@ impl ArtistContentView {
         {
             genres_stack.set_visible_child_name("empty");
         }
+        // Reset title area logo state
+        if let Some(handle) = self.imp().logo_fetch_handle.take() {
+            handle.abort();
+        }
+        *self.imp().logo_url.borrow_mut() = None;
+        *self.imp().logo_tex.borrow_mut() = None;
+        self.imp().logo_picture.set_width_request(-1);
+        self.imp().logo_picture.set_height_request(-1);
+        self.imp()
+            .logo_picture
+            .set_paintable(Option::<&gdk::Texture>::None);
+        self.imp().logo_stack.set_visible_child_name("text");
+        self.imp().website_row.set_visible(false);
+        self.imp().gender_row.set_visible(false);
+        self.imp().mood_row.set_visible(false);
         self.set_show_meta(false);
     }
 

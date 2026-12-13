@@ -302,24 +302,37 @@ pub fn resize_convert_image(dyn_img: DynamicImage) -> (DynamicImage, DynamicImag
     )
 }
 
-/// returns the image name that this is saved as
+/// Returns the image name that this is saved as.
+/// When `alpha` is true, saveas R8g8b8a8, else R8g8b8 only.
 #[inline]
 pub fn save_and_register_single_image(
     img: &DynamicImage,
     key: &str,
     prefix: Option<&'static str>,
     is_thumb: bool,
+    alpha: bool,
 ) -> String {
     let mut path = get_image_cache_path();
     let settings = settings_manager().child("library");
     let name = format!("{}.{}", Uuid::new_v4().simple(), "webp");
     path.push(&name);
+    let to_save: &DynamicImage = if alpha {
+        // Avoid copying if image is already rgba8
+        if img.as_rgba8().is_some() {
+            img
+        } else {
+            &img.to_rgba8().into()
+        }
+    } else {
+        img
+    };
     if settings.boolean("store-lossless-images") {
         // WebP encoder in rust image crate is lossless
-        img.save_with_format(&path, image::ImageFormat::WebP)
+        to_save
+            .save_with_format(&path, image::ImageFormat::WebP)
             .unwrap_or_else(|_| panic!("Couldn't save downloaded image to {:?}", &path));
     } else {
-        let encoder = webp::Encoder::from_image(img).unwrap();
+        let encoder = webp::Encoder::from_image(to_save).unwrap();
         // Default to 90% quality (not sure if this should even be user selectable)
         let webp: webp::WebPMemory = encoder.encode(90.0);
         std::fs::write(&path, &*webp).unwrap();
@@ -337,17 +350,31 @@ pub struct RegisteredImage {
 }
 
 impl RegisteredImage {
-    pub fn take_texture(&self) -> Result<gdk::Texture, glib::Error> {
+    /// Build a texture out of the registered image.
+    /// When `alpha` is true, the image is expected to carry an alpha channel
+    /// and the resulting texture uses the R8g8b8a8 format.
+    pub fn take_texture(&self, alpha: bool) -> Result<gdk::Texture, glib::Error> {
         if let Some(rgb_image) = self.img.take() {
-            Ok(gdk::MemoryTextureBuilder::new()
-                .set_width(rgb_image.width() as i32)
-                .set_height(rgb_image.height() as i32)
-                .set_format(gdk::MemoryFormat::R8g8b8)
-                .set_stride((rgb_image.width() * 3) as usize)
-                .set_bytes(Some(&glib::Bytes::from_owned(
-                    rgb_image.to_rgb8().into_raw(),
-                )))
-                .build())
+            if alpha {
+                let rgba_image = rgb_image.into_rgba8();
+                Ok(gdk::MemoryTextureBuilder::new()
+                    .set_width(rgba_image.width() as i32)
+                    .set_height(rgba_image.height() as i32)
+                    .set_format(gdk::MemoryFormat::R8g8b8a8)
+                    .set_stride((rgba_image.width() * 4) as usize)
+                    .set_bytes(Some(&glib::Bytes::from_owned(rgba_image.into_raw())))
+                    .build())
+            } else {
+                Ok(gdk::MemoryTextureBuilder::new()
+                    .set_width(rgb_image.width() as i32)
+                    .set_height(rgb_image.height() as i32)
+                    .set_format(gdk::MemoryFormat::R8g8b8)
+                    .set_stride((rgb_image.width() * 3) as usize)
+                    .set_bytes(Some(&glib::Bytes::from_owned(
+                        rgb_image.to_rgb8().into_raw(),
+                    )))
+                    .build())
+            }
         } else {
             let mut res = get_image_cache_path();
             res.push(&self.name);
@@ -362,7 +389,7 @@ impl RegisteredImage {
 impl TryInto<gdk::Texture> for RegisteredImage {
     type Error = glib::Error;
     fn try_into(self) -> Result<gdk::Texture, Self::Error> {
-        self.take_texture()
+        self.take_texture(false)
     }
 }
 
@@ -374,9 +401,9 @@ pub struct RegisteredImageBundle {
 impl RegisteredImageBundle {
     pub fn take_texture(&self, thumb: bool) -> Result<gdk::Texture, glib::Error> {
         if thumb {
-            self.thumb.take_texture()
+            self.thumb.take_texture(false)
         } else {
-            self.hires.take_texture()
+            self.hires.take_texture(false)
         }
     }
 }
@@ -389,8 +416,8 @@ pub fn save_and_register_image(
     additional_keys: Option<Vec<String>>,
 ) -> RegisteredImageBundle {
     let (hires_img, thumb_img) = resize_convert_image(dyn_img);
-    let hires_k = save_and_register_single_image(&hires_img, key, prefix, false);
-    let thumb_k = save_and_register_single_image(&thumb_img, key, prefix, true);
+    let hires_k = save_and_register_single_image(&hires_img, key, prefix, false, false);
+    let thumb_k = save_and_register_single_image(&thumb_img, key, prefix, true, false);
     if let Some(keys) = additional_keys {
         for key in keys.iter() {
             // Reuse the same two files as created above for other keys (for setting cover art at the track

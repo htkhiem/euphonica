@@ -499,6 +499,10 @@
             <default>false</default>
             <summary>Show the earliest years first.</summary>
         </key>
+		<key name="artist-show-logo" type="b">
+            <default>true</default>
+            <summary>If true, the artist content view displays the artist's logo image instead of the plain text title, when available.</summary>
+        </key>
 	</schema>
 
 	<schema id="io.github.htkhiem.Euphonica.state" path="/io/github/htkhiem/Euphonica/state/">
