@@ -24,6 +24,7 @@ use crate::{
     client::{ClientState, Result as ClientResult},
     common::ConnectionState,
     common::{Album, Artist, INode, ThemeSelector, View, paintables::FadePaintable},
+    config::APPLICATION_ID,
     library::{
         AlbumView, ArtistContentView, ArtistView, DynamicPlaylistEditorView, DynamicPlaylistView,
         FolderView, PlaylistView, RecentView,
@@ -366,6 +367,12 @@ mod imp {
 
         fn constructed(&self) {
             self.parent_constructed();
+
+            // Adwaita's ".devel" style class puts safety stripes on the
+            // header bar to signal a development build.
+            if APPLICATION_ID.ends_with(".Devel") {
+                self.obj().add_css_class("devel");
+            }
 
             let settings = settings_manager().child("ui");
             let obj_borrow = self.obj();
