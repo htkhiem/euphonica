@@ -133,6 +133,29 @@
 			</description>
 			<default>15</default>
 		</key>
+		<key name="mpd-stream-snapcast" type="b">
+			<summary>Play the server's Snapcast stream on this machine</summary>
+			<description>
+			Stream audio from a remote MPD 0.23+ server using the Snapcast protocol.
+			Not available when in Standalone Mode (why would you?).
+			</description>
+			<default>false</default>
+		</key>
+		<key name="mpd-snapcast-stream-host" type="s">
+			<summary>Snapcast stream server address</summary>
+			<description>
+			Leave empty to use the MPD server's address. An explicit host is required
+			when MPD is connected via a local socket as there's no TCP host to inherit.
+			</description>
+			<default>''</default>
+		</key>
+		<key name="mpd-snapcast-stream-port" type="u">
+			<summary>Snapcast stream server port</summary>
+			<description>
+			TCP port of MPD's snapcast output plugin. The plugin's default is 1704.
+			</description>
+			<default>1704</default>
+		</key>
 		<key name="mpd-download-album-art" type="b">
 			<default>true</default>
 		</key>

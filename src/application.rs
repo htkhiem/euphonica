@@ -30,6 +30,7 @@ use crate::{
     preferences::Preferences,
     search_provider,
     server::{ManagedMpdError, ManagedMpdServer},
+    stream::AudioStream,
     utils::{settings_manager, tokio_runtime},
 };
 use adw::prelude::*;
@@ -45,6 +46,7 @@ use std::{
     path::PathBuf,
     rc::Rc,
 };
+use uuid::Uuid;
 
 use ashpd::desktop::background::Background;
 
@@ -109,11 +111,15 @@ mod imp {
         pub start_minimized: Cell<bool>,
         pub player: Player,
         pub library: Library,
+        pub stream: AudioStream,
         pub cache: OnceCell<Rc<Cache>>,
         pub client: OnceCell<Rc<MpdWrapper>>,
         pub server: ManagedMpdServer,
         pub cache_path: PathBuf, // Just clone this to construct more detailed paths
         pub hold_guard: RefCell<Option<gio::ApplicationHoldGuard>>,
+        /// UUID for naming the inter-client channel & Snapcast stream client.
+        /// No real reason they have to line up, I just think it's neat.
+        pub app_uuid: String,
     }
 
     #[glib::object_subclass]
@@ -131,16 +137,19 @@ mod imp {
             create_dir_all(&cache_path).expect("Could not create temporary directories!");
             create_dir_all(&server_config_path).expect("Could not create temporary directories!");
 
+            let app_uuid = Uuid::new_v4().simple().to_string();
             Self {
                 initialized: Cell::new(false),
                 start_minimized: Cell::new(false),
                 player: Player::default(),
                 library: Library::default(),
+                stream: AudioStream::new(app_uuid.clone()),
                 client: OnceCell::new(),
                 server: ManagedMpdServer::default(),
                 cache: OnceCell::new(),
                 cache_path,
                 hold_guard: RefCell::new(None),
+                app_uuid,
             }
         }
     }
@@ -167,7 +176,7 @@ mod imp {
                 // only live briefly to pass args to the primary one).
 
                 // Create client instance (not connected yet)
-                let client = MpdWrapper::new();
+                let client = MpdWrapper::new(&self.app_uuid);
                 // Create cache controller
                 let cache = Cache::new(client.clone());
                 let _ = self.client.set(client);
@@ -242,6 +251,7 @@ mod imp {
             player.setup(self.obj().clone(), client.clone(), cache.clone());
             let library = &self.library;
             library.setup(client.clone(), player.clone(), cache.clone());
+            self.stream.setup(client, player); // Note: not included in refresh()
 
             let obj = self.obj();
             obj.setup_gactions();
@@ -365,6 +375,10 @@ impl EuphonicaApplication {
 
     pub fn get_library(&self) -> &Library {
         &self.imp().library
+    }
+
+    pub fn get_stream(&self) -> &AudioStream {
+        &self.imp().stream
     }
 
     pub fn get_cache(&self) -> Rc<Cache> {

@@ -59,6 +59,12 @@ hsl = "0.1.1"
 webp = "0.3.1"
 quick-xml = "0.41.0"
 once-arc = "0.1.1"
+# Use snapcast-proto to simplify things, but modify it to work with MPD
+# which doesn't send out the full JSON.
+snapcast-proto = { git = "https://github.com/htkhiem/snapcast-rs.git", rev = "4286735e5794dc6b59a797a5f5ca9986df539724" }
+# TCP loop & playback are handled by us to avoid pulling in the full
+# snapcast-rs crate, which also brings in a lot of bloat + forces tokio.
+cpal = { version = "0.18", features = ["pipewire", "pulseaudio"], default-features = false }
 
 [dependencies.gtk]
 package = "gtk4"
@@ -86,4 +92,4 @@ strip = true # Should reduce binary size on Linux
 lto = true
 
 [target.'cfg(target_os = "linux")'.dependencies]
-alsa = "0.12.1"
+alsa = "0.11" # must match cpal's alsa major (both declare links = "alsa")

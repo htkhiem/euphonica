@@ -14,7 +14,7 @@
       </object>
     </child>
     <child>
-      <object class="GtkButton" id="toggle_collapse">        
+      <object class="GtkButton" id="toggle_collapse">
         <style>
           <class name="flat"/>
         </style>
