@@ -39,6 +39,7 @@ use gtk::{
     gio,
     glib::{self, clone},
 };
+use once_cell::sync::Lazy;
 use std::{
     cell::{Cell, OnceCell, RefCell},
     fs::create_dir_all,
@@ -49,6 +50,9 @@ use std::{
 use uuid::Uuid;
 
 use ashpd::desktop::background::Background;
+
+// Pub so we can call it from around the app
+pub static APP_UUID: Lazy<String> = Lazy::new(|| Uuid::new_v4().simple().to_string());
 
 pub fn update_xdg_background_request() {
     let settings = settings_manager().child("state");
@@ -117,9 +121,6 @@ mod imp {
         pub server: ManagedMpdServer,
         pub cache_path: PathBuf, // Just clone this to construct more detailed paths
         pub hold_guard: RefCell<Option<gio::ApplicationHoldGuard>>,
-        /// UUID for naming the inter-client channel & Snapcast stream client.
-        /// No real reason they have to line up, I just think it's neat.
-        pub app_uuid: String,
     }
 
     #[glib::object_subclass]
@@ -137,19 +138,17 @@ mod imp {
             create_dir_all(&cache_path).expect("Could not create temporary directories!");
             create_dir_all(&server_config_path).expect("Could not create temporary directories!");
 
-            let app_uuid = Uuid::new_v4().simple().to_string();
             Self {
                 initialized: Cell::new(false),
                 start_minimized: Cell::new(false),
                 player: Player::default(),
                 library: Library::default(),
-                stream: AudioStream::new(app_uuid.clone()),
+                stream: AudioStream::default(),
                 client: OnceCell::new(),
                 server: ManagedMpdServer::default(),
                 cache: OnceCell::new(),
                 cache_path,
                 hold_guard: RefCell::new(None),
-                app_uuid,
             }
         }
     }
@@ -176,7 +175,7 @@ mod imp {
                 // only live briefly to pass args to the primary one).
 
                 // Create client instance (not connected yet)
-                let client = MpdWrapper::new(&self.app_uuid);
+                let client = MpdWrapper::new();
                 // Create cache controller
                 let cache = Cache::new(client.clone());
                 let _ = self.client.set(client);

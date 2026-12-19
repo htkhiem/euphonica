@@ -28,6 +28,7 @@ use std::thread;
 use std::time::Duration;
 use std::{cell::RefCell, rc::Rc};
 
+use crate::application::APP_UUID;
 use crate::cache::sqlite;
 use crate::common::{
     AlbumInfo, ArtistInfo, ConnectionState, DynamicPlaylist, split_genre_tag, tags,
@@ -129,9 +130,9 @@ pub struct MpdWrapper {
 }
 
 impl MpdWrapper {
-    pub fn new(app_uuid: &str) -> Rc<Self> {
+    pub fn new() -> Rc<Self> {
         // Use the same UUID given to the StreamController
-        let ch_name = app_uuid.to_string();
+        let ch_name = (*APP_UUID).clone();
         let wake_ch = Channel::new(&ch_name).unwrap();
         let wake_ch2 = wake_ch.clone();
         let wake_ch3 = wake_ch.clone();

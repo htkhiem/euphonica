@@ -22,14 +22,14 @@ use derivative::Derivative;
 use gtk::gio::prelude::SettingsExt;
 use gtk::glib::{self, Properties, WeakRef, clone, prelude::*, subclass::prelude::*};
 use snapcast_proto::SampleFormat;
-use std::cell::{Cell, OnceCell, RefCell};
+use std::cell::{Cell, RefCell};
 use std::sync::{Arc, Mutex};
 use strum_macros::Display;
-use uuid::Uuid;
 
 use super::buffer::SyncBuffer;
 use super::time_provider::TimeProvider;
 
+use crate::application::APP_UUID;
 use crate::stream::config::StreamConfig;
 use crate::{
     client::{ClientState, MpdWrapper},
@@ -85,7 +85,6 @@ mod imp {
         #[derivative(Default(value = "String::from(\"None\").into()"))]
         pub server: RefCell<String>,
 
-        pub app_uuid: OnceCell<String>,
         pub client_state: WeakRef<ClientState>,
         pub player: WeakRef<Player>,
         pub engine: RefCell<Option<EngineSession>>,
@@ -126,14 +125,13 @@ glib::wrapper! {
     pub struct AudioStream(ObjectSubclass<imp::StreamController>);
 }
 
-impl AudioStream {
-    pub fn new(app_uuid: String) -> Self {
-        let obj: Self = glib::Object::new();
-        let _ = obj.imp().app_uuid.set(app_uuid);
-
-        obj
+impl Default for AudioStream {
+    fn default() -> Self {
+        glib::Object::new()
     }
+}
 
+impl AudioStream {
     pub fn setup(&self, client: &MpdWrapper, player: &Player) {
         let imp = self.imp();
         imp.client_state.set(Some(&client.get_client_state()));
@@ -254,13 +252,8 @@ impl AudioStream {
         // Pass state = Connecting to it since that's our future state (let it set that for us lol)
         self.stop_engine(AudioStreamState::Connecting, None);
 
-        let app_uuid = imp
-            .app_uuid
-            .get()
-            .cloned()
-            .unwrap_or_else(|| Uuid::new_v4().simple().to_string());
         let (handle, sync_buffer, time_provider, events) =
-            engine::spawn(config.host.clone(), config.port as u16, app_uuid);
+            engine::spawn(config.host.clone(), config.port as u16, (*APP_UUID).clone());
         imp.engine.replace(Some(EngineSession {
             handle,
             sync_buffer: Arc::clone(&sync_buffer),
