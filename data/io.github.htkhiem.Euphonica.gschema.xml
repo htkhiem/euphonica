@@ -160,7 +160,7 @@
 			<summary>Which audio server to dump Snapcast audio into</summary>
 			<default>'pipewire'</default>
 		</key>
-		<key name="mpd-snapcast-stream-device" type="s">
+		<key name="mpd-snapcast-output-device" type="s">
 			<summary>Snapcast stream output device</summary>
 			<description>
 			Name of the output device within the selected server, as reported

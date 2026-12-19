@@ -85,6 +85,7 @@
     <file preprocess="xml-stripblanks" alias="alsa-symbolic.svg">gtk/icons/alsa-symbolic.svg</file>
     <file preprocess="xml-stripblanks" alias="pulseaudio-symbolic.svg">gtk/icons/pulseaudio-symbolic.svg</file>
     <file preprocess="xml-stripblanks" alias="pipewire-symbolic.svg">gtk/icons/pipewire-symbolic.svg</file>
+    <file preprocess="xml-stripblanks" alias="snapcast-symbolic.svg">gtk/icons/snapcast-symbolic.svg</file>
     <file preprocess="xml-stripblanks" alias="soundcard-symbolic.svg">gtk/icons/soundcard-symbolic.svg</file>
     <file preprocess="xml-stripblanks" alias="brush-monitor-symbolic.svg">gtk/icons/brush-monitor-symbolic.svg</file>
     <file preprocess="xml-stripblanks" alias="hourglass-symbolic.svg">gtk/icons/hourglass-symbolic.svg</file>
