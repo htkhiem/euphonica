@@ -21,6 +21,7 @@
 use derivative::Derivative;
 use gtk::gio::prelude::SettingsExt;
 use gtk::glib::{self, Properties, WeakRef, clone, prelude::*, subclass::prelude::*};
+use mpd::status::AudioFormat;
 use snapcast_proto::SampleFormat;
 use std::cell::{Cell, RefCell};
 use std::sync::{Arc, Mutex};
@@ -31,6 +32,7 @@ use super::time_provider::TimeProvider;
 
 use crate::application::APP_UUID;
 use crate::stream::config::StreamConfig;
+use crate::utils::prettify_audio_format;
 use crate::{
     client::{ClientState, MpdWrapper},
     common::ConnectionState,
@@ -278,7 +280,11 @@ impl AudioStream {
     fn set_format(&self, format: Option<SampleFormat>) {
         self.imp().format_str.replace(
             format
-                .map(|f| format!("{}Hz {}bit {}ch", f.rate(), f.bits(), f.channels()))
+                .map(|f| prettify_audio_format(&AudioFormat {
+                    rate: f.rate(),
+                    bits: f.bits() as u8,
+                    chans: f.channels() as u8
+                }))
                 .unwrap_or("Unknown".into()),
         );
         self.notify("format");
