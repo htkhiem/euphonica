@@ -32,6 +32,7 @@ mod search_provider;
 mod server;
 mod settings;
 mod sidebar;
+mod stream;
 mod utils;
 mod window;
 

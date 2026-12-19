@@ -39,6 +39,9 @@ mod imp {
         pub pct_done_bg_tasks: Cell<f64>,
         #[property(get, set)]
         pub supports_playlists: Cell<bool>,
+        // Only MPD 0.23+ supports Snapcast output
+        #[property(get, set)]
+        pub supports_snapcast: Cell<bool>,
         #[property(get)]
         pub has_pending: Cell<bool>,
         #[property(get, set, builder(StickersSupportLevel::default()))]
@@ -62,6 +65,7 @@ mod imp {
                 has_pending: Cell::new(false),
                 stickers_support_level: Cell::default(),
                 supports_playlists: Cell::new(true),
+                supports_snapcast: Cell::new(false),
             }
         }
     }

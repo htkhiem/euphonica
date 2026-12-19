@@ -208,6 +208,115 @@
       </object>
     </child>
     <child>
+      <object class="AdwPreferencesGroup" id="streaming_group">
+        <property name="visible" bind-source="mpd_use_own_server" bind-property="enable-expansion" bind-flags="sync-create|invert-boolean"/>
+        <property name="title" translatable="true">Audio Streaming</property>
+        <property name="description" translatable="true">Play back audio locally from a remote MPD 0.23+ server via the Snapcast protocol.</property>
+        <child>
+          <object class="AdwSwitchRow" id="mpd_snapcast_stream">
+            <property name="title" translatable="true">Stream audio from MPD</property>
+            <property name="subtitle" translatable="true">Requires the remote server to have a Snapcast output set up.</property>
+          </object>
+        </child>
+        <child>
+          <object class="AdwEntryRow" id="mpd_snapcast_stream_host">
+            <property name="title" translatable="true">Stream host (optional)</property>
+          </object>
+        </child>
+        <child>
+          <object class="AdwEntryRow" id="mpd_snapcast_stream_port">
+            <property name="title" translatable="true">Stream port</property>
+          </object>
+        </child>
+        <child>
+          <object class="AdwComboRow" id="mpd_snapcast_output_server">
+            <property name="title" translatable="true">Output server</property>
+            <property name="subtitle" translatable="true">PipeWire is recommended on modern distros. PulseAudio is a legacy option. ALSA takes exclusive device control and will break system sound and sound from other apps.</property>
+          </object>
+        </child>
+        <child>
+          <object class="AdwComboRow" id="mpd_snapcast_stream_device">
+            <property name="title" translatable="true">Output device</property>
+            <property name="subtitle" translatable="true">The list of available devices depends on the selected output server.</property>
+          </object>
+        </child>
+        <child>
+          <object class="AdwActionRow" id="mpd_snapcast_stream_server_config">
+            <property name="title" translatable="true">Required server configuration</property>
+            <property name="subtitle" translatable="true">Copy this into your mpd.conf to set up a matching Snapcast output.</property>
+            <child type="suffix">
+              <object class="GtkButton" id="mpd_snapcast_stream_copy">
+                <property name="valign">center</property>
+                <property name="label" translatable="true">Copy</property>
+              </object>
+            </child>
+          </object>
+        </child>
+        <child>
+          <object class="AdwExpanderRow" id="mpd_snapcast_stream_status">
+            <style>
+              <class name="property"/>
+            </style>
+            <property name="title" translatable="true">Status</property>
+            <property name="subtitle">Unknown</property>
+            <child type="prefix">
+              <object class="GtkImage" id="mpd_snapcast_stream_status_icon">
+                <property name="icon-name">audio-headphones-symbolic</property>
+              </object>
+            </child>
+
+            <child>
+              <object class="AdwActionRow" id="mpd_snapcast_state_desc">
+                <style>
+                  <class name="property"/>
+                </style>
+                <property name="title" translatable="true">Details</property>
+              </object>
+            </child>
+
+            <child>
+              <object class="AdwActionRow" id="mpd_snapcast_connection">
+                <style>
+                  <class name="property"/>
+                </style>
+                <property name="title" translatable="true">Server</property>
+                <property name="subtitle" translatable="true">Unknown</property>
+              </object>
+            </child>
+
+            <child>
+              <object class="AdwActionRow" id="mpd_snapcast_format">
+                <style>
+                  <class name="property"/>
+                </style>
+                <property name="title" translatable="true">Audio format</property>
+                <property name="subtitle" translatable="true">Unknown</property>
+              </object>
+            </child>
+
+            <child>
+              <object class="AdwActionRow" id="mpd_snapcast_buffer_age">
+                <style>
+                  <class name="property"/>
+                </style>
+                <property name="title" translatable="true">Buffer age (ms, lower is better)</property>
+                <property name="subtitle" translatable="true">0</property>
+              </object>
+            </child>
+
+          </object>
+        </child>
+        <child>
+          <object class="AdwButtonRow" id="mpd_snapcast_stream_apply">
+            <style>
+              <class name="suggested-action"/>
+            </style>
+            <property name="title" translatable="true">Apply</property>
+          </object>
+        </child>
+      </object>
+    </child>
+    <child>
       <object class="AdwPreferencesGroup">
         <property name="title" translatable="true">Visualiser data source</property>
         <property name="description" translatable="true">The built-in visualiser can read from either a FIFO file or from system PipeWire output.</property>

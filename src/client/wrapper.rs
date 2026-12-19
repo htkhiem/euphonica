@@ -27,8 +27,8 @@ use std::sync::Arc;
 use std::thread;
 use std::time::Duration;
 use std::{cell::RefCell, rc::Rc};
-use uuid::Uuid;
 
+use crate::application::APP_UUID;
 use crate::cache::sqlite;
 use crate::common::{
     AlbumInfo, ArtistInfo, ConnectionState, DynamicPlaylist, split_genre_tag, tags,
@@ -131,7 +131,8 @@ pub struct MpdWrapper {
 
 impl MpdWrapper {
     pub fn new() -> Rc<Self> {
-        let ch_name = Uuid::new_v4().simple().to_string();
+        // Use the same UUID given to the StreamController
+        let ch_name = (*APP_UUID).clone();
         let wake_ch = Channel::new(&ch_name).unwrap();
         let wake_ch2 = wake_ch.clone();
         let wake_ch3 = wake_ch.clone();
@@ -237,6 +238,7 @@ impl MpdWrapper {
             .await?;
         self.state.set_connection_state(end_state);
         self.client_version.take();
+        self.state.set_supports_snapcast(false);
         Ok(())
     }
 
@@ -390,6 +392,10 @@ impl MpdWrapper {
             self.state
                 .set_stickers_support_level(StickersSupportLevel::Disabled);
         }
+        // Available on MPD 0.23+.
+        self.state
+            .set_supports_snapcast(version.0 > 0 || version.1 >= 23);
+
         self.client_version.replace(Some(version));
 
         // Foreground done. Now connect background thread...
@@ -1040,8 +1046,7 @@ impl MpdWrapper {
         song: Arc<SongInfo>,
     ) -> ClientResult<Option<Option<Vec<u8>>>> {
         let (s, r) = oneshot::channel();
-        self.send_task(Task::GetFolderCover(song, s), true, r)
-            .await
+        self.send_task(Task::GetFolderCover(song, s), true, r).await
     }
 
     /// Fetch albums and albumartists together for efficiency.

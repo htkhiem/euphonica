@@ -15,7 +15,8 @@
         "--device=dri",
         "--socket=wayland",
         "--talk-name=org.freedesktop.secrets",
-        "--filesystem=xdg-run/pipewire-0:ro"
+        "--filesystem=xdg-run/pipewire-0:ro",
+        "--socket=pulseaudio"
     ],
     "build-options": {
         "append-path": "/usr/lib/sdk/rust-stable/bin",

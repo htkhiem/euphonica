@@ -8,9 +8,11 @@ use std::{
 use adw::prelude::*;
 use adw::subclass::prelude::*;
 use gtk::{
-    CompositeTemplate,
+    CompositeTemplate, gdk,
     glib::{self, WeakRef, closure_local},
 };
+
+use crate::stream::{AudioStreamState, config as stream_config};
 
 use glib::clone;
 
@@ -159,6 +161,34 @@ mod imp {
         #[template_child]
         pub mpd_backup_meta_as_stickers: TemplateChild<adw::SwitchRow>,
 
+        // Snapcast streaming
+        #[template_child]
+        pub streaming_group: TemplateChild<adw::PreferencesGroup>,
+        #[template_child]
+        pub mpd_snapcast_stream: TemplateChild<adw::SwitchRow>,
+        #[template_child]
+        pub mpd_snapcast_stream_host: TemplateChild<adw::EntryRow>,
+        #[template_child]
+        pub mpd_snapcast_stream_port: TemplateChild<adw::EntryRow>,
+        #[template_child]
+        pub mpd_snapcast_stream_server_config: TemplateChild<adw::ActionRow>,
+        #[template_child]
+        pub mpd_snapcast_stream_copy: TemplateChild<gtk::Button>,
+        #[template_child]
+        pub mpd_snapcast_stream_status: TemplateChild<adw::ExpanderRow>,
+        #[template_child]
+        pub mpd_snapcast_stream_status_icon: TemplateChild<gtk::Image>,
+        #[template_child]
+        pub mpd_snapcast_state_desc: TemplateChild<adw::ActionRow>,
+        #[template_child]
+        pub mpd_snapcast_connection: TemplateChild<adw::ActionRow>,
+        #[template_child]
+        pub mpd_snapcast_format: TemplateChild<adw::ActionRow>,
+        #[template_child]
+        pub mpd_snapcast_buffer_age: TemplateChild<adw::ActionRow>,
+        #[template_child]
+        pub mpd_snapcast_stream_apply: TemplateChild<adw::ButtonRow>,
+
         // Visualiser data source
         #[template_child]
         pub viz_source: TemplateChild<adw::ComboRow>,
@@ -226,6 +256,8 @@ mod imp {
         pub valid_port: Cell<bool>,
         pub valid_unix_socket: Cell<bool>,
         pub valid_fifo_format: Cell<bool>,
+        pub valid_stream_host: Cell<bool>,
+        pub valid_stream_port: Cell<bool>,
 
         pub standalone_cfg: RefCell<MpdConfig>,
         pub dialog: WeakRef<Preferences>,
@@ -571,6 +603,10 @@ mod imp {
                 .set_text(&conn_settings.string("mpd-unix-socket"));
             self.mpd_port
                 .set_text(&conn_settings.uint("mpd-port").to_string());
+            self.mpd_snapcast_stream_host
+                .set_text(&conn_settings.string("mpd-snapcast-stream-host"));
+            self.mpd_snapcast_stream_port
+                .set_text(&conn_settings.uint("mpd-snapcast-stream-port").to_string());
 
             // Visualiser
             self.fifo_format
@@ -674,6 +710,31 @@ mod imp {
             set_row_error(&entry_row, !valid);
             self.valid_unix_socket.set(valid);
             self.update_reconnect_sensitivity();
+            // Unix-socket mode also decides whether an empty stream host is
+            // valid (no TCP host to derive from in that mode).
+            self.on_stream_host_changed();
+        }
+
+        pub fn on_stream_host_changed(&self) {
+            let entry_row = self.mpd_snapcast_stream_host.get();
+            // Empty is valid
+            let valid = !entry_row.text().is_empty() || !self.mpd_use_unix_socket.is_active();
+            set_row_error(&entry_row, !valid);
+            self.valid_stream_host.set(valid);
+            self.update_stream_apply_sensitivity();
+        }
+
+        pub fn on_stream_port_changed(&self) {
+            let entry_row = self.mpd_snapcast_stream_port.get();
+            let valid = entry_row.text().parse::<u32>().is_ok();
+            set_row_error(&entry_row, !valid);
+            self.valid_stream_port.set(valid);
+            self.update_stream_apply_sensitivity();
+        }
+
+        pub fn update_stream_apply_sensitivity(&self) {
+            self.mpd_snapcast_stream_apply
+                .set_sensitive(self.valid_stream_host.get() && self.valid_stream_port.get());
         }
 
         fn update_reconnect_sensitivity(&self) {
@@ -1065,6 +1126,127 @@ impl ClientPreferences {
                 }
             )
         });
+
+        // Snapcast streaming group.
+        client_state
+            .bind_property("supports-snapcast", &imp.streaming_group.get(), "sensitive")
+            .build();
+        let stream = app.get_stream();
+        // Visibility is bound to Standalone Mode (hidden when in it).
+        // Group only becomes sensitive when the connected server reports MPD ≥ 0.23.
+        conn_settings
+            .bind(
+                "mpd-stream-snapcast",
+                &imp.mpd_snapcast_stream.get(),
+                "active",
+            )
+            .build();
+
+        // Status rows are driven by the controller's properties.
+        stream
+            .bind_property("state", &imp.mpd_snapcast_stream_status.get(), "subtitle")
+            .transform_to(|_, s: AudioStreamState| Some(s.to_string())) // to_string implemented via strum
+            .sync_create()
+            .build();
+        let stream_icon = self.imp().mpd_snapcast_stream_status_icon.get();
+        stream.connect_notify_local(Some("state"), move |stream, _| {
+            set_status_icon(
+                &stream_icon,
+                match stream.state() {
+                    AudioStreamState::NotConnected => StatusIconState::Partial,
+                    AudioStreamState::Error => StatusIconState::Disabled,
+                    AudioStreamState::Connecting | AudioStreamState::Handshaking => {
+                        StatusIconState::Loading
+                    }
+                    _ => StatusIconState::Full,
+                },
+            );
+        });
+        stream.notify_state(); // sync-create
+        stream
+            .bind_property("state-desc", &imp.mpd_snapcast_state_desc.get(), "subtitle")
+            .sync_create()
+            .build();
+        stream
+            .bind_property("server", &imp.mpd_snapcast_connection.get(), "subtitle")
+            .sync_create()
+            .build();
+        stream
+            .bind_property("format", &imp.mpd_snapcast_format.get(), "subtitle")
+            .sync_create()
+            .build();
+        stream
+            .bind_property("age_ms", &imp.mpd_snapcast_buffer_age.get(), "subtitle")
+            .sync_create()
+            .build();
+
+        self.imp().on_stream_host_changed();
+        imp.mpd_snapcast_stream_host.connect_changed(clone!(
+            #[weak(rename_to = this)]
+            self,
+            move |_| {
+                this.imp().on_stream_host_changed();
+            }
+        ));
+        self.imp().on_stream_port_changed();
+        imp.mpd_snapcast_stream_port.connect_changed(clone!(
+            #[weak(rename_to = this)]
+            self,
+            move |_| {
+                this.imp().on_stream_port_changed();
+            }
+        ));
+        imp.update_stream_apply_sensitivity();
+
+        // Copy button: generate from the rows' current text
+        imp.mpd_snapcast_stream_copy.connect_clicked(clone!(
+            #[weak(rename_to = this)]
+            self,
+            move |_| {
+                let imp = this.imp();
+                let port = imp
+                    .mpd_snapcast_stream_port
+                    .text()
+                    .parse::<u32>()
+                    .unwrap_or(stream_config::DEFAULT_STREAM_PORT);
+                let snippet = stream_config::server_config_snippet(port);
+                if let Some(display) = gdk::Display::default() {
+                    display.clipboard().set_text(&snippet);
+                }
+                if let Some(dialog) = imp.dialog.upgrade() {
+                    dialog.add_toast(
+                        adw::Toast::builder()
+                            .title(String::from("Server configuration copied to clipboard"))
+                            .build(),
+                    );
+                }
+            }
+        ));
+
+        // Apply: validate, commit the three keys, re-run the state machine.
+        imp.update_stream_apply_sensitivity();
+        imp.mpd_snapcast_stream_apply.connect_activated(clone!(
+                #[weak(rename_to = this)]
+                self,
+                #[weak]
+                app,
+                move |_| {
+                    let imp = this.imp();
+                    let host = imp.mpd_snapcast_stream_host.text();
+                    let Ok(port) = imp.mpd_snapcast_stream_port.text().parse::<u32>() else {
+                        eprintln!("Refusing to apply stream settings: invalid port number.");
+                        return;
+                    };
+                    if host.is_empty() && imp.mpd_use_unix_socket.is_active() {
+                        eprintln!("Refusing to apply stream settings: explicit stream host required in Unix-socket mode.");
+                        return;
+                    }
+                    let conn_settings = settings_manager().child("client");
+                    let _ = conn_settings.set_string("mpd-snapcast-stream-host", &host);
+                    let _ = conn_settings.set_uint("mpd-snapcast-stream-port", port);
+                    app.get_stream().refresh();
+                }
+            ));
 
         imp.apply_standalone_config.connect_activated(clone!(
             #[weak(rename_to = this)]
