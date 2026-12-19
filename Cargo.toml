@@ -61,10 +61,11 @@ quick-xml = "0.41.0"
 once-arc = "0.1.1"
 # Use snapcast-proto to simplify things, but modify it to work with MPD
 # which doesn't send out the full JSON.
-snapcast-proto = { git = "https://github.com/htkhiem/snapcast-rs.git", rev = "4286735e5794dc6b59a797a5f5ca9986df539724" }
 # TCP loop & playback are handled by us to avoid pulling in the full
 # snapcast-rs crate, which also brings in a lot of bloat + forces tokio.
+snapcast-proto = { git = "https://github.com/htkhiem/snapcast-rs.git", rev = "4286735e5794dc6b59a797a5f5ca9986df539724" }
 cpal = { version = "0.18", features = ["pipewire", "pulseaudio"], default-features = false }
+rubato = "5.1"
 
 [dependencies.gtk]
 package = "gtk4"

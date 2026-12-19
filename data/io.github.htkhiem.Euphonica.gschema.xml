@@ -156,6 +156,18 @@
 			</description>
 			<default>1704</default>
 		</key>
+		<key name="mpd-snapcast-output-server" type="s">
+			<summary>Which audio server to dump Snapcast audio into</summary>
+			<default>'pipewire'</default>
+		</key>
+		<key name="mpd-snapcast-stream-device" type="s">
+			<summary>Snapcast stream output device</summary>
+			<description>
+			Name of the output device within the selected server, as reported
+			by that server. Leave empty to use defaults.
+			</description>
+			<default>''</default>
+		</key>
 		<key name="mpd-download-album-art" type="b">
 			<default>true</default>
 		</key>

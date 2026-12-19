@@ -229,6 +229,18 @@
           </object>
         </child>
         <child>
+          <object class="AdwComboRow" id="mpd_snapcast_output_server">
+            <property name="title" translatable="true">Output server</property>
+            <property name="subtitle" translatable="true">PipeWire is recommended on modern distros. PulseAudio is a legacy option. ALSA takes exclusive device control and will break system sound and sound from other apps.</property>
+          </object>
+        </child>
+        <child>
+          <object class="AdwComboRow" id="mpd_snapcast_stream_device">
+            <property name="title" translatable="true">Output device</property>
+            <property name="subtitle" translatable="true">The list of available devices depends on the selected output server.</property>
+          </object>
+        </child>
+        <child>
           <object class="AdwActionRow" id="mpd_snapcast_stream_server_config">
             <property name="title" translatable="true">Required server configuration</property>
             <property name="subtitle" translatable="true">Copy this into your mpd.conf to set up a matching Snapcast output.</property>
