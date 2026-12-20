@@ -4,7 +4,10 @@ use crate::{
         Error as ClientError, MpdWrapper, Result as ClientResult, StickerSetMode,
         state::StickersSupportLevel,
     },
-    common::{Album, Artist, ConnectionState, DynamicPlaylist, INode, Song, Stickers, parse_date, tags},
+    common::{
+        Album, Artist, ConnectionState, DynamicPlaylist, INode, Song, Stickers, parse_date,
+        song::album_comp_id_of, tags,
+    },
     library::Tag,
     player::Player,
     utils::{APP_THREAD_POOL, settings_manager},
@@ -1039,7 +1042,26 @@ impl Library {
                                 return cmp_album_title; // ascending title sort
                             }
 
-                            // Same album => sort by track number.
+                            // Same title => keep each album (same comp ID as used for grouping
+                            // below: album MBID, else folder URI) contiguous. Otherwise same-titled
+                            // albums in different folders (multi-disc releases split into
+                            // subfolders, or the same release in several formats) get interleaved
+                            // by track number and every song ends up in its own album group.
+                            let cmp_album_id = album_comp_id_of(s1).cmp(&album_comp_id_of(s2));
+                            if cmp_album_id != Ordering::Equal {
+                                return cmp_album_id;
+                            }
+
+                            // Same album => sort by disc number, then track number.
+                            let cmp_disc_num_available = s1.disc.is_some().cmp(&s2.disc.is_some());
+                            if cmp_disc_num_available != Ordering::Equal {
+                                return cmp_disc_num_available.reverse(); // nulls last
+                            }
+                            let cmp_disc_num = s1.disc.cmp(&s2.disc);
+                            if cmp_disc_num != Ordering::Equal {
+                                return cmp_disc_num;
+                            }
+
                             // Only available if both have the same album tags, else we skip straight to URI.
                             let cmp_track_num_available =
                                 s1.track.is_some().cmp(&s2.track.is_some());
