@@ -96,6 +96,104 @@ pub type Result<T> = result::Result<T, Error>;
 #[cfg(test)]
 mod tests {
     use super::*;
+    use gtk::gdk::prelude::TextureExt;
+
+    // SQLite and GLib cache their paths process-wide. Run with a private cache
+    // without changing the environment of other tests.
+    fn with_cover_cache(test: impl FnOnce()) {
+        if let Some(dir) = std::env::var_os("EUPHONICA_TEST_CACHE") {
+            assert_eq!(
+                get_app_cache_path(),
+                std::path::Path::new(&dir).join("euphonica")
+            );
+            create_dir_all(get_image_cache_path()).unwrap();
+            test();
+            return;
+        }
+
+        let dir = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+        std::fs::create_dir(&dir).unwrap();
+        let status = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--include-ignored", "--exact"])
+            .arg(std::thread::current().name().unwrap())
+            .env("EUPHONICA_TEST_CACHE", &dir)
+            .env("XDG_CACHE_HOME", &dir)
+            .env("XDG_CONFIG_HOME", &dir)
+            .env("GSETTINGS_BACKEND", "memory")
+            .status()
+            .unwrap();
+        std::fs::remove_dir_all(dir).unwrap();
+        assert!(status.success());
+    }
+
+    #[test]
+    fn cached_cover_prefers_folder_but_checks_track_on_miss() {
+        with_cover_cache(|| {
+            let uri = "album/track.flac";
+            let folder = "album/";
+            let lookup = || get_cached_cover(uri, false);
+            let images = get_image_cache_path();
+            let store = |key: &str, name: &str, size| {
+                let path = images.join(name);
+                DynamicImage::new_rgb8(size, size).save(path).unwrap();
+                sqlite::register_image_key(key, None, Some(name), false).unwrap();
+            };
+            assert!(lookup().unwrap().is_none());
+
+            register_image_as_failure(uri, None);
+            assert!(matches!(lookup(), Err(Error::PriorFailure)));
+            store(uri, "track.png", 2);
+            assert_eq!(lookup().unwrap().unwrap().width(), 2);
+
+            register_image_as_failure(folder, None);
+            let other = get_cached_cover("album/other.flac", true).unwrap();
+            assert!(other.is_none());
+            assert_eq!(lookup().unwrap().unwrap().width(), 2);
+
+            store(folder, "folder.png", 3);
+            assert_eq!(lookup().unwrap().unwrap().width(), 3);
+
+            std::fs::write(images.join("bad.png"), b"invalid").unwrap();
+            sqlite::register_image_key(folder, None, Some("bad.png"), false).unwrap();
+            // A folder load error should still allow a cached track cover.
+            assert_eq!(lookup().unwrap().unwrap().width(), 2);
+        });
+    }
+
+    #[test]
+    #[ignore = "requires local MPD and EUPHONICA_EMBEDDED_URI with embedded artwork only"]
+    fn live_embedded_cover_after_folder_miss() {
+        with_cover_cache(|| {
+            let settings = settings_manager();
+            settings
+                .child("client")
+                .set_string("mpd-host", "127.0.0.1")
+                .unwrap();
+            let mpd = MpdWrapper::new();
+            let cache = Cache::new(mpd.clone());
+            let song = Arc::new(SongInfo {
+                file: std::env::var("EUPHONICA_EMBEDDED_URI").unwrap(),
+                ..Default::default()
+            });
+            settings
+                .child("library")
+                .set_boolean("optimize-embedded-cover-loading", false)
+                .unwrap();
+            glib::MainContext::default().block_on(async {
+                mpd.clone().connect().await.unwrap();
+                assert!(mpd.get_folder_cover(song.clone()).await.unwrap().is_none());
+                let cover = cache.clone().get_song_cover(song.clone(), true).await;
+                let texture = cover.unwrap().expect("missing embedded cover");
+
+                // A concurrent request that skipped downloading must find the track too.
+                let cached = cache
+                    .handle_mpd_image_res(Some(None), song, false, true)
+                    .await
+                    .unwrap();
+                assert_eq!(cached, Some(texture));
+            });
+        });
+    }
 
     #[test]
     fn distinguishes_missing_files_from_load_failures() {
@@ -220,6 +318,15 @@ fn get_image_internal(
         }
     } else {
         Ok(None)
+    }
+}
+
+/// Prefer folder artwork, then check the track even if the folder lookup returned Ok(None).
+#[inline]
+fn get_cached_cover(uri: &str, thumbnail: bool) -> Result<Option<Texture>> {
+    match get_image_internal(strip_filename_linux(uri), None, thumbnail) {
+        Ok(Some(tex)) => Ok(Some(tex)),
+        _ => get_image_internal(uri, None, thumbnail),
     }
 }
 
@@ -425,11 +532,7 @@ impl Cache {
                     .push_future(clone!(
                         #[strong]
                         song,
-                        move || {
-                            // Steps 1-2
-                            get_image_internal(strip_filename_linux(&song.file), None, thumbnail)
-                                .or_else(|_| get_image_internal(&song.file, None, thumbnail))
-                        }
+                        move || get_cached_cover(&song.file, thumbnail)
                     ))
                     .expect("get_cover_internal: cache threadpool error")
                     .await
@@ -492,11 +595,7 @@ impl Cache {
             .push_future(clone!(
                 #[strong]
                 song,
-                move || {
-                    // Steps 1-2
-                    get_image_internal(strip_filename_linux(&song.file), None, thumbnail)
-                        .or_else(|_| get_image_internal(&song.file, None, thumbnail))
-                }
+                move || get_cached_cover(&song.file, thumbnail)
             ))
             .expect("get_cover_internal: cache threadpool error")
             .await
@@ -514,15 +613,18 @@ impl Cache {
                 .child("client")
                 .boolean("mpd-download-album-art")
             {
-                // Step 5
+                // Step 5: MPD can succeed without returning artwork.
                 match self.mpd_client.get_folder_cover(song.clone()).await {
                     Err(e) => {
                         dbg!(e);
                     }
                     Ok(res) => {
-                        return self
+                        if let Some(tex) = self
                             .handle_mpd_image_res(res, song.clone(), optimized_load, thumbnail)
-                            .await;
+                            .await?
+                        {
+                            return Ok(Some(tex));
+                        }
                     }
                 }
                 // Step 6
@@ -531,9 +633,12 @@ impl Cache {
                         dbg!(e);
                     }
                     Ok(res) => {
-                        return self
+                        if let Some(tex) = self
                             .handle_mpd_image_res(res, song.clone(), optimized_load, thumbnail)
-                            .await;
+                            .await?
+                        {
+                            return Ok(Some(tex));
+                        }
                     }
                 }
             }
