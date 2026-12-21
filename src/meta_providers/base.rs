@@ -108,6 +108,7 @@ pub struct AlbumKey {
     pub title: String,
     pub albumartist: Option<String>,
     pub mbid: Option<String>,
+    pub release_group_mbid: Option<String>,
 }
 
 impl From<&AlbumInfo> for AlbumKey {
@@ -116,6 +117,11 @@ impl From<&AlbumInfo> for AlbumKey {
             title: album.get_title().to_owned(),
             albumartist: album.albumartists().next().map(|tag| tag.to_owned()),
             mbid: album.get_mbid().map(|tag| tag.to_owned()),
+            release_group_mbid: album.first_song.tags.iter().find_map(|(name, value)| {
+                let id = value.trim();
+                (name == crate::common::tags::RELEASEGROUP_MBID && !id.is_empty())
+                    .then(|| id.to_owned())
+            }),
         }
     }
 }
