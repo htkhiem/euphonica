@@ -33,7 +33,6 @@ use image::{DynamicImage, ImageReader};
 use lru::LruCache;
 use mpd::song::Song as SongInfo;
 use once_cell::sync::Lazy;
-use std::{cmp, num::NonZeroUsize};
 use std::{
     cell::RefCell,
     fmt,
@@ -42,6 +41,7 @@ use std::{
     result,
     sync::{Arc, Mutex},
 };
+use std::{cmp, num::NonZeroUsize};
 use time::OffsetDateTime;
 
 use super::{CacheState, sqlite};
@@ -264,8 +264,7 @@ fn get_artist_logo_internal(name: &str, logo_url: &str) -> Result<Option<Texture
     }
     let img: DynamicImage = dyn_img.into_rgba8().into();
 
-    let file_name =
-        save_and_register_single_image(&img, name, Some("artist_logo"), false, true);
+    let file_name = save_and_register_single_image(&img, name, Some("artist_logo"), false, true);
     let tex = RegisteredImage {
         name: file_name,
         img: RefCell::new(Some(img)),
@@ -520,9 +519,14 @@ impl Cache {
                         dbg!(e);
                     }
                     Ok(res) => {
-                        return self
+                        if let Some(tex) = self
                             .handle_mpd_image_res(res, song.clone(), optimized_load, thumbnail)
-                            .await;
+                            .await
+                            .ok()
+                            .flatten()
+                        {
+                            return Ok(Some(tex));
+                        } // else fall back to step 6
                     }
                 }
                 // Step 6
@@ -531,9 +535,14 @@ impl Cache {
                         dbg!(e);
                     }
                     Ok(res) => {
-                        return self
+                        if let Some(tex) = self
                             .handle_mpd_image_res(res, song.clone(), optimized_load, thumbnail)
-                            .await;
+                            .await
+                            .ok()
+                            .flatten()
+                        {
+                            return Ok(Some(tex));
+                        } // else fall back to step 7
                     }
                 }
             }
