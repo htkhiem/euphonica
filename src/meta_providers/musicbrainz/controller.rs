@@ -79,9 +79,14 @@ impl MetadataProvider for MusicBrainzWrapper {
             match Release::fetch()
                 .id(mbid)
                 .with_artist_credits()
+                .with_release_groups()
                 .execute_with_client(&self.client)
             {
                 Ok(release) => {
+                    if key.release_group_mbid.is_none() {
+                        key.release_group_mbid =
+                            release.release_group.as_ref().map(|g| g.id.clone());
+                    }
                     new_result = release.into();
                 }
                 Err(e) => {
