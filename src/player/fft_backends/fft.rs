@@ -88,16 +88,16 @@ fn parse_to_float(buf: [u8; 4], format: &AudioFormat, is_le: bool) -> f32 {
         // -1..1, injecting a large DC offset and even harmonics).
         if is_le {
             match format.bits {
-                32 => i32::from_le_bytes(buf) as f32 / (std::i32::MAX as f32),
-                16 => i16::from_le_bytes([buf[0], buf[1]]) as f32 / (std::i16::MAX as f32),
-                8 => i8::from_le_bytes([buf[0]]) as f32 / (std::i8::MAX as f32),
+                32 => i32::from_le_bytes(buf) as f32 / (i32::MAX as f32),
+                16 => i16::from_le_bytes([buf[0], buf[1]]) as f32 / (i16::MAX as f32),
+                8 => i8::from_le_bytes([buf[0]]) as f32 / (i8::MAX as f32),
                 _ => unimplemented!(),
             }
         } else {
             match format.bits {
-                32 => i32::from_be_bytes(buf) as f32 / (std::i32::MAX as f32),
-                16 => i16::from_be_bytes([buf[0], buf[1]]) as f32 / (std::i16::MAX as f32),
-                8 => i8::from_be_bytes([buf[0]]) as f32 / (std::i8::MAX as f32),
+                32 => i32::from_be_bytes(buf) as f32 / (i32::MAX as f32),
+                16 => i16::from_be_bytes([buf[0], buf[1]]) as f32 / (i16::MAX as f32),
+                8 => i8::from_be_bytes([buf[0]]) as f32 / (i8::MAX as f32),
                 _ => unimplemented!(),
             }
         }
