@@ -178,7 +178,7 @@ impl ArtistInfo {
 
     /// Add genres as discovered from albums, maintaining uniqueness.
     /// Useful at page init time when we fetch all the artists.
-    pub fn insert_genres(&mut self, more_genres: &[String]) {
+    pub fn insert_genres<'a>(&mut self, more_genres: impl IntoIterator<Item = &'a String>) {
         for genre in more_genres {
             // Clone only what's not already in
             if !self.genres.contains(genre) {
