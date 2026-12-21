@@ -29,7 +29,6 @@ use crate::{
         DynamicPlaylist, Stickers,
         dynamic_playlist::{Ordering, QueryLhs, Rule, StickerObjectType, StickerOperation},
         inode::INodeInfo,
-        tags,
     },
     player::PlaybackFlow,
     server::{ManagedMpdError, config::MpdConfig},
@@ -459,7 +458,6 @@ pub struct Connection {
     receiver: Receiver<Task>,
     // high_receiver: Receiver<Task<'a>>,
     client: Option<Client<StreamWrapper>>,
-    supports_release_group: bool,
     /// MPD inter-client channel for communication between Euphonica connections
     wake_channel: Channel,
     /// Number of re-connections after a failed action. Setting this to 0 also
@@ -477,7 +475,6 @@ impl Connection {
         Self {
             receiver,
             client: None,
-            supports_release_group: false,
             wake_channel,
             max_retries,
             retries_left: max_retries,
@@ -606,12 +603,6 @@ impl Connection {
         }
         // eprintln!("Subscribed to wake channel");
 
-        // Older MPD versions can reject unknown tags in a restricted find.
-        self.supports_release_group = client.tagtypes().is_ok_and(|names| {
-            names
-                .iter()
-                .any(|name| name.eq_ignore_ascii_case(tags::RELEASEGROUP_MBID))
-        });
         let version = client.version;
         self.client.replace(client);
 
@@ -1098,19 +1089,11 @@ impl Connection {
             }
         } else {
             loop {
-                let mut task = self
+                match self
                     .receiver
                     .recv_blocking()
-                    .expect("Unable to read from task queue");
-                if self.supports_release_group
-                    && let Task::Find(_, _, Some(names), _) | Task::FindMultiple(_, Some(names), _) =
-                        &mut task
-                    && names.contains(&tags::ALBUM_MBID)
-                    && !names.contains(&tags::RELEASEGROUP_MBID)
+                    .expect("Unable to read from task queue")
                 {
-                    names.push(tags::RELEASEGROUP_MBID);
-                }
-                match task {
                     Task::Connect(resp) => {
                         let _ = resp.send(self.connect(None));
                     }

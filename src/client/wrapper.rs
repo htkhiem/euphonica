@@ -1123,6 +1123,7 @@ impl MpdWrapper {
                                 tags::ALBUMARTISTSORT,
                                 tags::ALBUMARTIST_MBID,
                                 tags::ALBUM_MBID,
+                                tags::RELEASEGROUP_MBID,
                                 tags::ORIGINAL_DATE, // as fallback
                                 tags::DATE,
                                 tags::GENRE,
@@ -1287,7 +1288,12 @@ impl MpdWrapper {
             .send_task(
                 Task::FindMultiple(
                     queries_windows,
-                    Some(vec![tags::ALBUM, tags::ALBUMARTIST, tags::ALBUM_MBID]),
+                    Some(vec![
+                        tags::ALBUM,
+                        tags::ALBUMARTIST,
+                        tags::ALBUM_MBID,
+                        tags::RELEASEGROUP_MBID,
+                    ]),
                     s,
                 ),
                 true,
@@ -1358,7 +1364,12 @@ impl MpdWrapper {
             self.send_task(
                 Task::FindMultiple(
                     album_queries_windows,
-                    Some(vec![tags::ALBUM, tags::ALBUMARTIST, tags::ALBUM_MBID]),
+                    Some(vec![
+                        tags::ALBUM,
+                        tags::ALBUMARTIST,
+                        tags::ALBUM_MBID,
+                        tags::RELEASEGROUP_MBID,
+                    ]),
                     album_s,
                 ),
                 true,
@@ -1812,6 +1823,7 @@ impl MpdWrapper {
                     tags::ALBUM,
                     tags::ARTIST,
                     tags::ALBUM_MBID,
+                    tags::RELEASEGROUP_MBID,
                     tags::ALBUMARTIST, // Needed for cover art fetch :)
                     tags::ORIGINAL_DATE,
                 ]),

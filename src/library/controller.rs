@@ -611,6 +611,7 @@ impl Library {
                         tags::ALBUMSORT,
                         tags::ARTISTSORT,
                         tags::ALBUM_MBID,
+                        tags::RELEASEGROUP_MBID,
                         tags::ARTIST_MBID,
                         tags::DATE,
                         tags::ORIGINAL_DATE,
