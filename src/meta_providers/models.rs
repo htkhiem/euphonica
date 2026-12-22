@@ -383,10 +383,12 @@ impl Lyrics {
             let line = raw_line.trim();
             if !line.is_empty() {
                 // Extract timestamp
-                let ts_end_pos: usize = line
-                    .find(']')
+                let line = line
+                    .strip_prefix('[')
+                    .ok_or(LyricsParseError::TimestampFormatError)?;
+                let (ts_str, content) = line
+                    .split_once(']')
                     .ok_or(LyricsParseError::TimestampNotFoundError)?;
-                let ts_str: &str = &line[1..ts_end_pos];
                 let ts_parts: Vec<&str> = ts_str.split(':').collect();
                 if ts_parts.len() != 2 {
                     Err(LyricsParseError::TimestampFormatError)?;
@@ -417,11 +419,7 @@ impl Lyrics {
                                     .map_err(|_| LyricsParseError::TimestampFormatError)?
                                 - offset)
                                 .max(0.0);
-                            if line.len() <= ts_end_pos + 1 {
-                                lines.push((ts, "".to_owned()));
-                            } else {
-                                lines.push((ts, line[ts_end_pos + 1..].to_owned()));
-                            }
+                            lines.push((ts, content.to_owned()));
                         }
                     }
                 }
