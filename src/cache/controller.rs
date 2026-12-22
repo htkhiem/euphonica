@@ -1310,7 +1310,7 @@ impl Cache {
         overwrite: bool, // only effective when external == true
         window: Option<&EuphonicaWindow>,
     ) -> Result<Option<Lyrics>> {
-        if !overwrite & !external {
+        if !overwrite {
             match self
                 .local
                 .call(clone!(
@@ -1336,7 +1336,9 @@ impl Cache {
         if external {
             println!("Fetching new lyrics...");
             let res = self.meta_providers.get_lyrics(song.clone(), window).await;
-            sqlite::write_lyrics(&song, res.as_ref()).map_err(Error::Sqlite)?;
+            if !overwrite || res.is_some() {
+                sqlite::write_lyrics(&song, res.as_ref()).map_err(Error::Sqlite)?;
+            }
             Ok(res)
         } else {
             Ok(None)
