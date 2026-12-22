@@ -1580,9 +1580,8 @@ impl MpdWrapper {
         Ok(APP_THREAD_POOL
             .push_future(move || {
                 let mut res: FxHashMap<String, ArtistInfo> = FxHashMap::default();
-                for (song, _genres) in songs.into_iter().zip(genres) {
+                for (song, genres) in songs.into_iter().zip(genres) {
                     // Here we're fetching song.artists instead of song.album.artists
-                    let genres = song.genres.clone();
                     for artist in ArtistInfo::take_from_song(song, false) {
                         let existing =
                             res.entry(artist.get_comp_id().to_string())
