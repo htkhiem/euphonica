@@ -1,5 +1,11 @@
 use adw::prelude::*;
-use ashpd::desktop::file_chooser::{FileFilter, SelectedFiles};
+use ashpd::{
+    Error as AshpdError,
+    desktop::{
+        ResponseError,
+        file_chooser::{FileFilter, SelectedFiles},
+    },
+};
 use glib::{SignalHandlerId, WeakRef, clone, closure_local};
 use gtk::{
     CompositeTemplate, gdk,
@@ -8,8 +14,8 @@ use gtk::{
 };
 use std::{
     cell::{Cell, OnceCell, RefCell},
-    fs::{self, File},
-    io::Write,
+    fs,
+    path::PathBuf,
     rc::Rc,
 };
 
@@ -274,6 +280,71 @@ glib::wrapper! {
 impl Default for PlayerPane {
     fn default() -> Self {
         glib::Object::new()
+    }
+}
+
+enum LyricsFileOperation {
+    Import,
+    Export,
+}
+
+async fn choose_lyrics_file(
+    win: &EuphonicaWindow,
+    operation: LyricsFileOperation,
+) -> Option<PathBuf> {
+    let task = utils::tokio_runtime().spawn(async move {
+        let result = match operation {
+            LyricsFileOperation::Import => {
+                SelectedFiles::open_file()
+                    .title("Import a .lrc file")
+                    .modal(true)
+                    .multiple(false)
+                    .filter(FileFilter::new("LRC files").glob("*.lrc"))
+                    .send()
+                    .await
+            }
+            LyricsFileOperation::Export => {
+                SelectedFiles::save_file()
+                    .title("Save lyrics to .lrc file")
+                    .accept_label("Save")
+                    .current_name("lyrics.lrc")
+                    .modal(true)
+                    .filter(FileFilter::new("LRC files").glob("*.lrc"))
+                    .send()
+                    .await
+            }
+        };
+        result.and_then(|request| request.response())
+    });
+
+    let sel_files = match task.await {
+        Ok(Ok(sel_files)) => sel_files,
+        Ok(Err(AshpdError::Response(ResponseError::Cancelled))) => return None,
+        Ok(Err(e)) => {
+            dbg!(e);
+            win.send_simple_toast("Could not open file chooser", 3);
+            return None;
+        }
+        Err(e) => {
+            dbg!(e);
+            win.send_simple_toast("Could not open file chooser", 3);
+            return None;
+        }
+    };
+
+    let uri = sel_files.uris().first()?;
+
+    if uri.scheme() != "file" {
+        win.send_simple_toast("Could not resolve local file path", 3);
+        return None;
+    }
+
+    match uri.to_file_path() {
+        Ok(path) => Some(path),
+        Err(()) => {
+            win.send_simple_toast("Could not decode file path", 3);
+            None
+        }
     }
 }
 
@@ -742,7 +813,10 @@ impl PlayerPane {
                         match res {
                             Ok(Some(lyrics)) => {
                                 // Write as if user imported it
-                                player.import_lyrics_obj(lyrics);
+                                if let Err(e) = player.import_lyrics_obj(lyrics) {
+                                    dbg!(e);
+                                    win.send_simple_toast("Could not save lyrics", 3);
+                                }
                             }
                             Ok(None) => {
                                 win.send_simple_toast("No lyrics found", 3);
@@ -760,52 +834,33 @@ impl PlayerPane {
         imp.import_lyrics.connect_clicked(clone!(
             #[weak]
             player,
+            #[weak]
+            win,
             move |_| {
-                let (sender, receiver) = async_channel::bounded(1);
-                utils::tokio_runtime().spawn(async move {
-                    sender
-                        .send(
-                            SelectedFiles::open_file()
-                                .title("Import a .lrc file")
-                                .modal(true)
-                                .multiple(false)
-                                .filter(FileFilter::new("LRC files").glob("*.lrc"))
-                                .send()
-                                .await
-                                .expect("ashpd file open await failure")
-                                .response(),
-                        )
-                        .await
-                        .expect("Unable to send response from ashpd back to main thread");
-                });
                 glib::spawn_future_local(clone!(
                     #[weak]
                     player,
+                    #[weak]
+                    win,
                     async move {
-                        if let Some(uri) = receiver
-                            .recv()
-                            .await
-                            .unwrap()
-                            .ok() // Once for receiver result and once for ashpd's
-                            .and_then(|sel_files| {
-                                let uris = sel_files.uris();
-                                if uris.is_empty() {
-                                    None
-                                } else {
-                                    Some(uris[0].to_string())
-                                }
-                            })
-                        {
-                            let uri = urlencoding::decode(if uri.starts_with("file://") {
-                                &uri[7..]
-                            } else {
-                                &uri
-                            })
-                            .expect("UTF-8")
-                            .into_owned();
-                            let text =
-                                fs::read_to_string(uri).expect("Unable to read given .lrc file");
-                            player.import_lyrics(&text);
+                        let Some(path) =
+                            choose_lyrics_file(&win, LyricsFileOperation::Import).await
+                        else {
+                            return;
+                        };
+
+                        let text = match fs::read_to_string(&path) {
+                            Ok(text) => text,
+                            Err(e) => {
+                                dbg!(e);
+                                win.send_simple_toast("Could not read lyrics file", 3);
+                                return;
+                            }
+                        };
+
+                        if let Err(e) = player.import_lyrics(&text) {
+                            dbg!(e);
+                            win.send_simple_toast("Could not save lyrics", 3);
                         }
                     }
                 ));
@@ -815,55 +870,26 @@ impl PlayerPane {
         imp.export_lyrics.connect_clicked(clone!(
             #[weak]
             player,
+            #[weak]
+            win,
             move |_| {
-                let (sender, receiver) = async_channel::bounded(1);
                 if let Some(text) = player.export_lyrics() {
-                    utils::tokio_runtime().spawn(async move {
-                        sender
-                            .send(
-                                SelectedFiles::save_file()
-                                    .title("Save lyrics to .lrc file")
-                                    .accept_label("Save")
-                                    .current_name("lyrics.lrc")
-                                    .modal(true)
-                                    .filter(FileFilter::new("LRC files").glob("*.lrc"))
-                                    .send()
-                                    .await
-                                    .expect("ashpd file open await failure")
-                                    .response(),
-                            )
-                            .await
-                            .expect("Unable to send response from ashpd back to main thread");
-                    });
-                    glib::spawn_future_local(async move {
-                        if let Some(uri) = receiver
-                            .recv()
-                            .await
-                            .unwrap()
-                            .ok() // Once for receiver result and once for ashpd's
-                            .and_then(|sel_files| {
-                                let uris = sel_files.uris();
-                                if uris.is_empty() {
-                                    None
-                                } else {
-                                    Some(uris[0].to_string())
-                                }
-                            })
-                        {
-                            let uri = urlencoding::decode(if uri.starts_with("file://") {
-                                &uri[7..]
-                            } else {
-                                &uri
-                            })
-                            .expect("UTF-8")
-                            .into_owned();
-                            let mut output = File::create(uri)
-                                .expect("Unable to open a file for exporting lyrics");
-                            output
-                                .write_all(text.as_bytes())
-                                .expect("Unable to write to opened file");
+                    glib::spawn_future_local(clone!(
+                        #[weak]
+                        win,
+                        async move {
+                            let Some(path) =
+                                choose_lyrics_file(&win, LyricsFileOperation::Export).await
+                            else {
+                                return;
+                            };
+
+                            if let Err(e) = fs::write(path, text) {
+                                dbg!(e);
+                                win.send_simple_toast("Could not export lyrics file", 3);
+                            }
                         }
-                    });
+                    ));
                 }
             }
         ));
@@ -871,8 +897,13 @@ impl PlayerPane {
         imp.clear_lyrics.connect_clicked(clone!(
             #[weak]
             player,
+            #[weak]
+            win,
             move |_| {
-                player.clear_lyrics();
+                if let Err(e) = player.clear_lyrics() {
+                    dbg!(e);
+                    win.send_simple_toast("Could not clear lyrics", 3);
+                }
             }
         ));
 
