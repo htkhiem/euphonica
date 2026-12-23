@@ -3,6 +3,7 @@ target/
 
 # meson
 build/
+result
 src/config.rs
 
 # flatpak
