@@ -20,22 +20,30 @@
 
 // Config handling utilities for convenience (instead of being scattered around the code).
 
+use std::str::FromStr;
+
+use cpal::traits::{DeviceTrait, HostTrait};
 use gtk::{gio::prelude::SettingsExt, glib};
 
 use crate::utils::settings_manager;
 
 pub const DEFAULT_STREAM_PORT: u32 = 1704;
 
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct StreamConfig {
     pub enabled: bool,
     pub host: String,
     pub port: u32,
+    /// Device name within above server
+    pub output_device: Option<cpal::Device>,
 }
 
 impl StreamConfig {
     /// Read GSettings to produce a populated StreamConfig object.
-    pub fn init() -> Result<Self, &'static str> {
+    /// IF CAN_RESET=TRUE, ALSO MUTATES SETTINGS TO FIX UNAVAILABLE CONFIGS such as a host or device
+    /// that no longer exists.
+    /// Every init() call will attempt to bring the config to a runnable state.
+    pub fn init(can_reset: bool) -> Result<Self, &'static str> {
         let s = settings_manager().child("client");
         let stream_host = s.string("mpd-snapcast-stream-host");
         let resolved_host: glib::GString;
@@ -50,10 +58,33 @@ impl StreamConfig {
         } else {
             resolved_host = stream_host;
         }
+        let output_server = cpal::HostId::from_str(&s.string("mpd-snapcast-output-server"))
+            .ok()
+            .map(|id| cpal::host_from_id(id).ok())
+            .flatten()
+            .unwrap_or_else(|| {
+                let fallback = cpal::default_host();
+                if can_reset {
+                    let _ = s.set_string("mpd-snapcast-stream-host", &fallback.id().to_string());
+                }
+                return fallback
+            });
+        let output_device = cpal::DeviceId::from_str(&s.string("mpd-snapcast-output-device"))
+            .ok()
+            .map(|id| output_server.device_by_id(&id))
+            .flatten()
+            .or_else(|| {
+                let fallback = output_server.default_output_device();
+                if can_reset && let Some(device) = fallback.as_ref() {
+                    let _ = s.set_string("mpd-snapcast-stream-device", &device.id().unwrap().id().to_string());
+                }
+                fallback
+            });
         Ok(Self {
             enabled: s.boolean("mpd-stream-snapcast"),
             host: resolved_host.to_string(),
             port: s.uint("mpd-snapcast-stream-port"),
+            output_device,
         })
     }
 }

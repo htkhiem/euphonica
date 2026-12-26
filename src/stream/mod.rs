@@ -21,6 +21,7 @@ pub mod buffer;
 pub mod config;
 mod controller;
 mod engine;
+mod resample;
 mod session;
 mod sink;
 pub mod time_provider;

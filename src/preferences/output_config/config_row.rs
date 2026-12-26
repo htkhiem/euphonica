@@ -72,7 +72,7 @@ impl ConfigRow {
                     .imp()
                     .inner_type
                     .set(ConfigValueTypeDiscriminants::Combo);
-                let options = DualStringList::from_string_pairs(
+                let options = DualStringList::from_str_pairs(
                     &options
                         .iter()
                         .map(|p| (p.0.as_str(), p.1.as_str()))

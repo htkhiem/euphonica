@@ -318,7 +318,7 @@ impl UIPreferences {
 
         let vol_knob_unit = imp.vol_knob_unit.get();
         let none = gettextrs::gettext("None");
-        let units = DualStringList::from_string_pairs(&[
+        let units = DualStringList::from_str_pairs(&[
             ("%", &VolumeUnit::Percents.to_string()),
             ("dBFS", &VolumeUnit::Decibels.to_string()),
             (&none, &VolumeUnit::None.to_string()),

@@ -18,6 +18,7 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 
+use cpal::traits::DeviceTrait;
 use derivative::Derivative;
 use gtk::gio::prelude::SettingsExt;
 use gtk::glib::{self, Properties, WeakRef, clone, prelude::*, subclass::prelude::*};
@@ -204,6 +205,23 @@ impl AudioStream {
                 }
             ),
         );
+
+        // Output selection changes rebuild only the sink (the engine keeps
+        // running); maybe_stream() no-ops unless we're actively streaming.
+        for key in ["mpd-snapcast-output-server", "mpd-snapcast-output-device"] {
+            conn_settings.connect_changed(
+                Some(key),
+                clone!(
+                    #[weak(rename_to = this)]
+                    self,
+                    move |_, _| {
+                        if this.imp().engine.borrow().is_some() {
+                            this.maybe_stream();
+                        }
+                    }
+                ),
+            );
+        }
     }
 
     /// Apply configurations, stops child thread, then restarts it if said config dictates
@@ -211,7 +229,7 @@ impl AudioStream {
     pub fn refresh(&self) {
         let imp = self.imp();
         let cs = imp.client_state.upgrade().unwrap();
-        let Ok(config) = StreamConfig::init() else {
+        let Ok(config) = StreamConfig::init(true) else {
             self.stop_engine(
                 AudioStreamState::Error,
                 Some(String::from("Invalid stream configuration")),
@@ -226,11 +244,11 @@ impl AudioStream {
         // let engine_running = self.imp().engine.borrow().is_some();
         let playback = self.playback_state();
 
-        let should_run = dbg!(config.enabled)
-            && dbg!(!standalone)
-            && dbg!(connected)
-            && dbg!(snapcast_ok)
-            && dbg!(playback == PlaybackState::Playing || playback == PlaybackState::Paused);
+        let should_run = config.enabled
+            && !standalone
+            && connected
+            && snapcast_ok
+            && (playback == PlaybackState::Playing || playback == PlaybackState::Paused);
         // || (engine_running && playback == PlaybackState::Paused));
 
         if should_run {
@@ -280,11 +298,13 @@ impl AudioStream {
     fn set_format(&self, format: Option<SampleFormat>) {
         self.imp().format_str.replace(
             format
-                .map(|f| prettify_audio_format(&AudioFormat {
-                    rate: f.rate(),
-                    bits: f.bits() as u8,
-                    chans: f.channels() as u8
-                }))
+                .map(|f| {
+                    prettify_audio_format(&AudioFormat {
+                        rate: f.rate(),
+                        bits: f.bits() as u8,
+                        chans: f.channels() as u8,
+                    })
+                })
                 .unwrap_or("Unknown".into()),
         );
         self.notify("format");
@@ -417,9 +437,22 @@ impl AudioStream {
         self.set_state(AudioStreamState::ConnectedPlaying);
         imp.failure_streak.set(0);
 
-        // Ensure sink is compatible with current format
+        // Get current output config. This call also
+        // No config reset allowed here, as this func is also run on changes to the config itself.
+        // Allowing it to mutate config will result in a recursed call.
+        let Some(device) = StreamConfig::init(false).ok().map(|c| c.output_device).flatten() else {
+            return;
+        };
+
+        let Ok(device_id) = device.id() else {
+            return;
+        };
+
+        // Ensure sink is compatible with current format AND selection
         if let Some(existing) = imp.sink.borrow().as_ref() {
-            if existing.format() == format {
+            if existing.format() == format
+                && existing.selection_matches(&device_id)
+            {
                 // No need to rebuild sink
                 return;
             }
@@ -430,6 +463,7 @@ impl AudioStream {
                 Arc::clone(&session.sync_buffer),
                 Arc::clone(&session.time_provider),
                 format,
+                device,
             ) {
                 Ok(sink) => {
                     println!("[snapcast] playing on {}", sink.device_name());

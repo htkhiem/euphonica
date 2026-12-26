@@ -235,7 +235,7 @@
           </object>
         </child>
         <child>
-          <object class="AdwComboRow" id="mpd_snapcast_stream_device">
+          <object class="AdwComboRow" id="mpd_snapcast_output_device">
             <property name="title" translatable="true">Output device</property>
             <property name="subtitle" translatable="true">The list of available devices depends on the selected output server.</property>
           </object>

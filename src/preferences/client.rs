@@ -14,8 +14,10 @@ use gtk::{
 
 use crate::stream::{AudioStreamState, config as stream_config};
 
+use cpal::traits::{DeviceTrait, HostTrait};
 use glib::clone;
 
+use crate::common::list_models::{DualStringList, DualStringObject};
 use mpd::status::AudioFormat;
 
 use crate::{
@@ -170,6 +172,10 @@ mod imp {
         pub mpd_snapcast_stream_host: TemplateChild<adw::EntryRow>,
         #[template_child]
         pub mpd_snapcast_stream_port: TemplateChild<adw::EntryRow>,
+        #[template_child]
+        pub mpd_snapcast_output_server: TemplateChild<adw::ComboRow>,
+        #[template_child]
+        pub mpd_snapcast_output_device: TemplateChild<adw::ComboRow>,
         #[template_child]
         pub mpd_snapcast_stream_server_config: TemplateChild<adw::ActionRow>,
         #[template_child]
@@ -550,6 +556,20 @@ mod imp {
                     this.soxr_custom_precision.set_visible(selected == 5);
                 }
             ));
+
+            // Stream settings
+            self.mpd_snapcast_output_server
+                .set_expression(Some(&gtk::PropertyExpression::new(
+                    DualStringObject::static_type(),
+                    gtk::Expression::NONE,
+                    "display",
+                )));
+            self.mpd_snapcast_output_device
+                .set_expression(Some(&gtk::PropertyExpression::new(
+                    DualStringObject::static_type(),
+                    gtk::Expression::NONE,
+                    "display",
+                )));
         }
 
         fn dispose(&self) {
@@ -836,6 +856,78 @@ mod imp {
             self.fifo_format.set_visible(fifo_visible);
         }
 
+        /// Populate the library combo from the CPAL hosts available on this system.
+        pub fn populate_cpal_hosts(&self) {
+            let hosts = cpal::available_hosts()
+                .iter()
+                .map(|h| (h.name(), h.to_string()))
+                .collect::<Vec<(&str, String)>>();
+            let model = DualStringList::from_str_pairs(
+                &hosts
+                    .iter()
+                    .map(|p| (p.0, p.1.as_str()))
+                    .collect::<Vec<(&str, &str)>>(),
+            );
+            self.mpd_snapcast_output_server.set_model(Some(&model));
+            let current = &settings_manager()
+                .child("client")
+                .string("mpd-snapcast-output-server");
+            let idx = model.find(current);
+            let idx = if idx == u32::MAX {
+                model.find(cpal::default_host().id().name())
+            } else {
+                idx
+            };
+            self.mpd_snapcast_output_server.set_selected(idx);
+        }
+
+        pub fn current_output_server(&self) -> cpal::Host {
+            self.mpd_snapcast_output_server
+                .selected_item()
+                .and_downcast::<DualStringObject>()
+                .map(|dso| cpal::HostId::from_str(&dso.internal()).ok())
+                .flatten()
+                .map(|id| cpal::host_from_id(id).ok())
+                .flatten()
+                .unwrap_or(cpal::default_host())
+        }
+
+        /// Populate the device combo with what the selected server reports.
+        pub fn populate_stream_output_devices(&self) {
+            let host = self.current_output_server();
+            let Ok(devices) = host.output_devices() else {
+                return;
+            };
+            let options = devices
+                .filter_map(|d| {
+                    // Can throw error if device is now disconnected
+                    let desc = d.description().ok()?.name().to_owned();
+                    let id = d.id().ok()?.to_string();
+                    Some((desc, id))
+                })
+                .collect::<Vec<(String, String)>>();
+            let model = dbg!(DualStringList::from_string_pairs(&options));
+            self.mpd_snapcast_output_device.set_model(Some(&model));
+
+            // Select the last used device if the library still reports it
+            let current = settings_manager()
+                .child("client")
+                .string("mpd-snapcast-output-device")
+                .to_string();
+            let idx = model.find(&current);
+            let idx = if idx == u32::MAX {
+                if let Some(id) = host.default_output_device().map(|d| d.id().ok()).flatten() {
+                    model.find(&id.to_string())
+                } else {
+                    idx
+                }
+            } else {
+                idx
+            };
+            self.mpd_snapcast_output_device.set_selected(idx as u32);
+        }
+
+        // TODO: refactor to be CPAL-based
         pub fn update_pipewire_device_list(&self, maybe_devices: Option<Vec<String>>) {
             self.pipewire_devices.set_model(
                 maybe_devices
@@ -849,6 +941,7 @@ mod imp {
             );
         }
 
+        // TODO: refactor to be CPAL-based
         pub fn update_pipewire_current_device(&self, curr_device: Option<i32>) {
             // Position -1 means auto.
             if let Some(curr_device) = curr_device {
@@ -1196,6 +1289,42 @@ impl ClientPreferences {
                 this.imp().on_stream_port_changed();
             }
         ));
+
+        // Stream output selection: library + device
+        imp.populate_cpal_hosts();
+        imp.populate_stream_output_devices();
+        imp.mpd_snapcast_output_server
+            .connect_selected_notify(clone!(
+                #[weak(rename_to = this)]
+                self,
+                move |_| {
+                    let imp = this.imp();
+                    let out_s = imp.current_output_server();
+                    let _ = settings_manager()
+                        .child("client")
+                        .set_string("mpd-snapcast-output-server", &out_s.id().to_string());
+                    imp.populate_stream_output_devices();
+                }
+            ));
+        imp.mpd_snapcast_output_device
+            .connect_selected_notify(clone!(
+                #[weak(rename_to = this)]
+                self,
+                move |_| {
+                    if let Some(id) = this
+                        .imp()
+                        .mpd_snapcast_output_device
+                        .selected_item()
+                        .and_downcast::<DualStringObject>()
+                        .map(|dso| dso.internal())
+                    {
+                        let _ = settings_manager()
+                            .child("client")
+                            .set_string("mpd-snapcast-output-device", &id);
+                    }
+                }
+            ));
+
         imp.update_stream_apply_sensitivity();
 
         // Copy button: generate from the rows' current text
