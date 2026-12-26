@@ -224,6 +224,14 @@ fn get_image_internal(
 }
 
 #[inline]
+fn get_cached_cover(uri: &str, thumbnail: bool) -> Result<Option<Texture>> {
+    if let Ok(Some(tex)) = get_image_internal(strip_filename_linux(uri), None, thumbnail) {
+        return Ok(Some(tex));
+    }
+    get_image_internal(uri, None, thumbnail)
+}
+
+#[inline]
 fn read_texture_from_name(name: &str) -> Result<gdk::Texture> {
     let mut res = get_image_cache_path();
     res.push(name);
@@ -424,11 +432,7 @@ impl Cache {
                     .push_future(clone!(
                         #[strong]
                         song,
-                        move || {
-                            // Steps 1-2
-                            get_image_internal(strip_filename_linux(&song.file), None, thumbnail)
-                                .or_else(|_| get_image_internal(&song.file, None, thumbnail))
-                        }
+                        move || get_cached_cover(&song.file, thumbnail)
                     ))
                     .expect("get_cover_internal: cache threadpool error")
                     .await
@@ -491,11 +495,7 @@ impl Cache {
             .push_future(clone!(
                 #[strong]
                 song,
-                move || {
-                    // Steps 1-2
-                    get_image_internal(strip_filename_linux(&song.file), None, thumbnail)
-                        .or_else(|_| get_image_internal(&song.file, None, thumbnail))
-                }
+                move || get_cached_cover(&song.file, thumbnail)
             ))
             .expect("get_cover_internal: cache threadpool error")
             .await
@@ -519,9 +519,14 @@ impl Cache {
                         dbg!(e);
                     }
                     Ok(res) => {
-                        return self
+                        if let Some(tex) = self
                             .handle_mpd_image_res(res, song.clone(), optimized_load, thumbnail)
-                            .await;
+                            .await
+                            .ok()
+                            .flatten()
+                        {
+                            return Ok(Some(tex));
+                        } // else fall back to step 6
                     }
                 }
                 // Step 6
@@ -530,9 +535,14 @@ impl Cache {
                         dbg!(e);
                     }
                     Ok(res) => {
-                        return self
+                        if let Some(tex) = self
                             .handle_mpd_image_res(res, song.clone(), optimized_load, thumbnail)
-                            .await;
+                            .await
+                            .ok()
+                            .flatten()
+                        {
+                            return Ok(Some(tex));
+                        } // else fall back to step 7
                     }
                 }
             }

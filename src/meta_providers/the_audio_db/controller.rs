@@ -33,7 +33,7 @@ enum Action<'a> {
     SearchAlbum(&'a str, &'a str),
     /// Artist MBID
     LookupArtist(&'a str),
-    /// Album MBID
+    /// MusicBrainz release group
     LookupAlbum(&'a str),
 }
 
@@ -132,15 +132,15 @@ impl MetadataProvider for TheAudioDbWrapper {
     }
 
     /// Get album metadata from TheAudioDB.
-    /// If MBID is provided, use lookup, else search.
+    /// Look up a release group, or search by artist and title.
     fn get_album_meta(
         &mut self,
         key: &mut AlbumKey,
         existing: Option<models::AlbumMeta>,
     ) -> MetadataResult<Option<models::AlbumMeta>> {
         if meta_provider_settings(PROVIDER_KEY).boolean("enabled") {
-            let action = if let Some(id) = key.mbid.as_ref() {
-                println!("[TheAudioDB] Looking up album with MBID {id}");
+            let action = if let Some(id) = key.release_group_mbid.as_ref() {
+                println!("[TheAudioDB] Looking up album with release group {id}");
                 Action::LookupAlbum(id)
             } else if let Some(artist) = key.albumartist.as_deref() {
                 println!(
@@ -174,7 +174,7 @@ impl MetadataProvider for TheAudioDbWrapper {
                     let mut albums: Vec<TheAudioDbAlbum> = resp.album.unwrap_or_default();
                     let album: Option<TheAudioDbAlbum> = if albums.is_empty() {
                         None
-                    } else if key.mbid.is_some() {
+                    } else if key.release_group_mbid.is_some() {
                         // MBID lookup should return exactly one album.
                         if !albums.is_empty() {
                             Some(std::mem::take(&mut albums[0]))
@@ -200,6 +200,7 @@ impl MetadataProvider for TheAudioDbWrapper {
                     match album {
                         Some(parsed) => {
                             let mut new: models::AlbumMeta = parsed.into();
+                            new.mbid = key.mbid.clone();
                             // Override album & artist names in case the returned values
                             // are slightly different (casing, apostrophes, etc.), else
                             // we won't be able to query it back using our own tags.
@@ -455,6 +456,7 @@ mod tests {
             title: "Parachutes".to_owned(),
             albumartist: Some("Coldplay".to_owned()),
             mbid: None,
+            release_group_mbid: None,
         };
         let res = provider.get_album_meta(&mut key, None).unwrap();
         let meta = res.expect("expected album metadata");

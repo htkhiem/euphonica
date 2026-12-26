@@ -112,7 +112,8 @@ impl From<TheAudioDbAlbum> for AlbumMeta {
         Self {
             name,
             artist,
-            mbid: some_nonempty_opt(&tada.mbid),
+            // TheAudioDB identifies a release group, not a specific edition.
+            mbid: None,
             tags: Vec::with_capacity(0),
             image: images,
             url: Some(url.clone()),
@@ -331,6 +332,8 @@ mod tests {
         assert!(album.image_hq.is_none());
         assert!(album.wiki.is_some());
         assert_eq!(album.genre.as_deref(), Some("Pop-Rock"));
+        let meta: AlbumMeta = album.into();
+        assert!(meta.mbid.is_none());
     }
 
     #[test]
