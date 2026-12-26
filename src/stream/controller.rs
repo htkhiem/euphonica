@@ -24,7 +24,7 @@ use gtk::gio::prelude::SettingsExt;
 use gtk::glib::{self, Properties, WeakRef, clone, prelude::*, subclass::prelude::*};
 use mpd::status::AudioFormat;
 use snapcast_proto::SampleFormat;
-use std::cell::{Cell, RefCell};
+use std::cell::{Cell, OnceCell, RefCell};
 use std::sync::{Arc, Mutex};
 use strum_macros::Display;
 
@@ -50,6 +50,9 @@ pub struct EngineSession {
     handle: engine::EngineHandle,
     sync_buffer: Arc<Mutex<SyncBuffer>>,
     time_provider: Arc<Mutex<TimeProvider>>,
+    /// Server address this engine was spawned with, for change detection.
+    host: String,
+    port: u32,
 }
 
 #[derive(Default, Debug, Copy, Clone, PartialEq, Eq, glib::Enum, Display)]
@@ -102,6 +105,10 @@ mod imp {
         #[property(get)]
         pub age_ms: Cell<i64>,
         pub failure_streak: Cell<u32>,
+
+        /// Lately this has to be kept alive for the binds to work...
+        #[derivative(Default(value = "OnceCell::new()"))]
+        pub conn_settings: OnceCell<gtk::gio::Settings>,
     }
 
     #[glib::object_subclass]
@@ -194,7 +201,7 @@ impl AudioStream {
         }
 
         // Won't run in Standalone Mode
-        let conn_settings = settings_manager().child("client");
+        let conn_settings = imp.conn_settings.get_or_init(|| settings_manager().child("client"));
         conn_settings.connect_changed(
             Some("mpd-use-own-server"),
             clone!(
@@ -226,9 +233,25 @@ impl AudioStream {
 
     /// Apply configurations, stops child thread, then restarts it if said config dictates
     /// that one be running.
+    ///
+    /// The actual body runs inside an idle slot, since some of CPAL's internals, most prominently
+    /// the PulseAudio device handling code, uses futures::executor::block_on.
     pub fn refresh(&self) {
+        let this = self.downgrade();
+        glib::idle_add_local_once(move || {
+            if let Some(this) = this.upgrade() {
+                this.refresh_inner();
+            }
+        });
+    }
+
+    fn refresh_inner(&self) {
         let imp = self.imp();
-        let cs = imp.client_state.upgrade().unwrap();
+        // The weak ref may be gone if the idle source fires after the MPD
+        // wrapper was dropped (e.g. during shutdown) — nothing to refresh then.
+        let Some(cs) = imp.client_state.upgrade() else {
+            return;
+        };
         let Ok(config) = StreamConfig::init(true) else {
             self.stop_engine(
                 AudioStreamState::Error,
@@ -265,8 +288,12 @@ impl AudioStream {
 
     fn start_engine(&self, config: StreamConfig) {
         let imp = self.imp();
-        if imp.engine.borrow().is_some() {
-            return; // already running
+        if let Some(session) = imp.engine.borrow().as_ref() {
+            if session.host == config.host && session.port == config.port {
+                return; // already running with this exact config
+            }
+            // The server address changed while running: fall through and
+            // respawn engine
         }
         // Run this once to reset the various fields.
         // Pass state = Connecting to it since that's our future state (let it set that for us lol)
@@ -278,6 +305,8 @@ impl AudioStream {
             handle,
             sync_buffer: Arc::clone(&sync_buffer),
             time_provider: Arc::clone(&time_provider),
+            host: config.host,
+            port: config.port,
         }));
 
         // Receive messages from the engine thread
@@ -423,9 +452,18 @@ impl AudioStream {
         }
     }
 
-    /// Handshake complete + format known ⇒ "Streaming", and (re)build the sink
-    /// for the current format.
+    /// If handshake is complete (format known), actually start streaming.///
+    /// Deferred to an idle source too, see docstring on refresh().
     fn maybe_stream(&self) {
+        let this = self.downgrade();
+        glib::idle_add_local_once(move || {
+            if let Some(this) = this.upgrade() {
+                this.maybe_stream_inner();
+            }
+        });
+    }
+
+    fn maybe_stream_inner(&self) {
         let imp = self.imp();
         let format = {
             match (imp.buffer_ms.get() > 0, imp.format.borrow().as_ref()) {
@@ -448,16 +486,18 @@ impl AudioStream {
             return;
         };
 
-        // Ensure sink is compatible with current format AND selection
-        if let Some(existing) = imp.sink.borrow().as_ref() {
-            if existing.format() == format
-                && existing.selection_matches(&device_id)
-            {
-                // No need to rebuild sink
-                return;
-            }
-            imp.sink.take();
+        // Ensure sink is compatible with current format AND selection.
+        // Take care to end borrow before take().
+        let rebuild = imp
+            .sink
+            .borrow()
+            .as_ref()
+            .map_or(true, |existing| existing.format() != format || !existing.selection_matches(&device_id));
+        if !rebuild {
+            // No need to rebuild sink
+            return;
         }
+        imp.sink.take();
         if let Some(session) = imp.engine.borrow().as_ref() {
             match sink::build(
                 Arc::clone(&session.sync_buffer),

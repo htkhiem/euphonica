@@ -794,7 +794,7 @@ impl EuphonicaApplication {
             .boolean("mpd-use-own-server")
         {
             if let Err(e) = self.imp().server.start().await {
-                self.imp().handle_managed_server_error(dbg!(e));
+                self.imp().handle_managed_server_error(e);
                 return Err(ClientError::Server(e));
             }
         }

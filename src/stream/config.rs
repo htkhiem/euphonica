@@ -43,6 +43,10 @@ impl StreamConfig {
     /// IF CAN_RESET=TRUE, ALSO MUTATES SETTINGS TO FIX UNAVAILABLE CONFIGS such as a host or device
     /// that no longer exists.
     /// Every init() call will attempt to bring the config to a runnable state.
+    /// NOTE: cpal's PulseAudio backend enumerates devices via
+    /// `futures::executor::block_on`, which panics when called from within
+    /// another futures-executor context, including glib's `spawn_local` task
+    /// polls. ALWAYS init this config when glib is idle (use glib::idle_add_local_once).
     pub fn init(can_reset: bool) -> Result<Self, &'static str> {
         let s = settings_manager().child("client");
         let stream_host = s.string("mpd-snapcast-stream-host");
@@ -65,7 +69,7 @@ impl StreamConfig {
             .unwrap_or_else(|| {
                 let fallback = cpal::default_host();
                 if can_reset {
-                    let _ = s.set_string("mpd-snapcast-stream-host", &fallback.id().to_string());
+                    let _ = s.set_string("mpd-snapcast-output-server", &fallback.id().to_string());
                 }
                 return fallback
             });
@@ -76,7 +80,11 @@ impl StreamConfig {
             .or_else(|| {
                 let fallback = output_server.default_output_device();
                 if can_reset && let Some(device) = fallback.as_ref() {
-                    let _ = s.set_string("mpd-snapcast-output-device", &device.id().unwrap().id().to_string());
+                    // Write the FULL device id ("host:name") by using to_string().
+                    // If we use id.id() it only gets us the name part and not the host.
+                    if let Ok(id) = device.id() {
+                        let _ = s.set_string("mpd-snapcast-output-device", &id.to_string());
+                    }
                 }
                 fallback
             });

@@ -39,7 +39,7 @@
 
 use std::sync::{Arc, Mutex};
 
-use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
+use cpal::traits::{DeviceTrait, StreamTrait};
 use snapcast_proto::SampleFormat;
 
 use super::buffer::SyncBuffer;
@@ -126,7 +126,6 @@ pub fn build(
         .map_err(|e| format!("Cannot enumerate output configs of {}: {}", &device_name, e))?;
     let mut selected_config: Option<ConfigCandidate> = None;
     for range in ranges {
-        let range = dbg!(range);
         if range.channels() != channels {
             continue;
         }
@@ -475,7 +474,7 @@ fn pull_resample_fill(
     frames: usize,
     sync_buffer: &Arc<Mutex<SyncBuffer>>,
     time_provider: &Arc<Mutex<TimeProvider>>,
-    stream_rate: u32,
+    _stream_rate: u32,
     device_rate: u32,
     channels: usize,
     frame_size: usize,

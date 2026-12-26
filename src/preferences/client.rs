@@ -177,6 +177,12 @@ mod imp {
         pub mpd_snapcast_output_server: TemplateChild<adw::ComboRow>,
         #[template_child]
         pub mpd_snapcast_output_device: TemplateChild<adw::ComboRow>,
+        /// Flags used to break the notify loop (programmatic set->notify->set->notify->...).
+        /// Technically we can programmatically set exactly once before wiring up the notify
+        /// callbacks, but programmatic sets can also happen due to mid-stream changes, such
+        /// as devices being hot-unplugged.
+        pub suppress_server_writeback: Cell<bool>,
+        pub suppress_device_writeback: Cell<bool>,
         #[template_child]
         pub mpd_snapcast_stream_server_config: TemplateChild<adw::ActionRow>,
         #[template_child]
@@ -879,7 +885,10 @@ mod imp {
             } else {
                 idx
             };
+            // Suppress the notify handler for programmatic setting.
+            self.suppress_server_writeback.set(true);
             self.mpd_snapcast_output_server.set_selected(idx);
+            self.suppress_server_writeback.set(false);
         }
 
         pub fn current_output_server(&self) -> cpal::Host {
@@ -895,12 +904,10 @@ mod imp {
 
         /// Populate the device combo with what the selected server reports.
         pub fn populate_stream_output_devices(&self) {
-            let current = dbg!(
-                settings_manager()
-                    .child("client")
-                    .string("mpd-snapcast-output-device")
-                    .to_string()
-            );
+            let current = settings_manager()
+                .child("client")
+                .string("mpd-snapcast-output-device")
+                .to_string();
             let host = self.current_output_server();
             // Some libraries, like ALSA, show a crap tonne of device handles, many of which aren't for playback
             // Here we'll attempt to enumerate the output configs of every of them. Only handles that can answer
@@ -953,7 +960,10 @@ mod imp {
             } else {
                 idx
             };
+            // Suppress the notify handler for programmatic setting.
+            self.suppress_device_writeback.set(true);
             self.mpd_snapcast_output_device.set_selected(idx as u32);
+            self.suppress_device_writeback.set(false);
         }
 
         // TODO: refactor to be CPAL-based
@@ -1328,10 +1338,12 @@ impl ClientPreferences {
                 self,
                 move |_| {
                     let imp = this.imp();
-                    let out_s = imp.current_output_server();
-                    let _ = settings_manager()
-                        .child("client")
-                        .set_string("mpd-snapcast-output-server", &dbg!(out_s.id().to_string()));
+                    if !imp.suppress_server_writeback.get() {
+                        let out_s = imp.current_output_server();
+                        let _ = settings_manager()
+                            .child("client")
+                            .set_string("mpd-snapcast-output-server", &out_s.id().to_string());
+                    }
                     imp.populate_stream_output_devices();
                 }
             ));
@@ -1340,16 +1352,17 @@ impl ClientPreferences {
                 #[weak(rename_to = this)]
                 self,
                 move |_| {
-                    if let Some(id) = this
-                        .imp()
-                        .mpd_snapcast_output_device
-                        .selected_item()
-                        .and_downcast::<DualStringObject>()
-                        .map(|dso| dso.internal())
+                    let imp = this.imp();
+                    if !imp.suppress_device_writeback.get()
+                        && let Some(id) = imp
+                            .mpd_snapcast_output_device
+                            .selected_item()
+                            .and_downcast::<DualStringObject>()
+                            .map(|dso| dso.internal())
                     {
                         let _ = settings_manager()
                             .child("client")
-                            .set_string("mpd-snapcast-output-device", &dbg!(id));
+                            .set_string("mpd-snapcast-output-device", &id);
                     }
                 }
             ));

@@ -44,7 +44,7 @@
 // buffer ~0.2% faster than real time.
 
 use rubato::audioadapter_buffers::direct::SequentialSliceOfVecs;
-use rubato::{Fft, FixedAsync, Resampler, SincInterpolationParameters};
+use rubato::{Fft, Resampler};
 
 use super::sink::pcm_to_f32;
 
