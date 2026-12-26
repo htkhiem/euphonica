@@ -71,8 +71,32 @@
 
                             <child type="end">
                               <object class="GtkMenuButton" id="menu_btn">
+                                <style>
+                                  <class name="flat"/>
+                                </style>
                                 <property name="primary">True</property>
-                                <property name="icon-name">birb-symbolic</property>
+                                <child>
+                                  <object class="GtkStack" id="menu_btn_stack">
+                                    <child>
+                                      <object class="GtkStackPage">
+                                        <property name="name">birb</property>
+                                        <property name="child">
+                                          <object class="GtkImage" id="menu_btn_icon">
+                                            <property name="icon-name">birb-symbolic</property>
+                                          </object>
+                                        </property>
+                                      </object>
+                                    </child>
+                                    <child>
+                                      <object class="GtkStackPage">
+                                        <property name="name">spinner</property>
+                                        <property name="child">
+                                          <object class="AdwSpinner"/>
+                                        </property>
+                                      </object>
+                                    </child>
+                                  </object>
+                                </child>
                                 <property name="tooltip-text" translatable="yes">Menu</property>
                                 <property name="menu-model">primary_menu</property>
                               </object>

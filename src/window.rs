@@ -201,6 +201,10 @@ mod imp {
 
         #[template_child]
         pub menu_btn: TemplateChild<gtk::MenuButton>,
+        #[template_child]
+        pub menu_btn_stack: TemplateChild<gtk::Stack>,
+        #[template_child]
+        pub menu_btn_icon: TemplateChild<gtk::Image>,
 
         // Content view stack
         #[template_child]
@@ -1544,10 +1548,10 @@ impl EuphonicaWindow {
 
     fn handle_connection_state(&self, state: ConnectionState) {
         let imp = self.imp();
+        let mut error = true;
         match state {
             ConnectionState::ConnectionRefused => {
                 imp.menu_btn.set_tooltip_text(Some("Not connected"));
-                imp.menu_btn.set_icon_name("birb-warning-symbolic");
                 let conn_settings = utils::settings_manager().child("client");
                 self.show_error_dialog(
                     "Connection refused",
@@ -1561,7 +1565,6 @@ impl EuphonicaWindow {
             }
             ConnectionState::SocketNotFound => {
                 imp.menu_btn.set_tooltip_text(Some("Not connected"));
-                imp.menu_btn.set_icon_name("birb-warning-symbolic");
                 let conn_settings = utils::settings_manager().child("client");
                 self.show_error_dialog(
                     "Socket not found",
@@ -1574,7 +1577,6 @@ impl EuphonicaWindow {
             }
             ConnectionState::WrongPassword => {
                 imp.menu_btn.set_tooltip_text(Some("Unauthenticated"));
-                imp.menu_btn.set_icon_name("birb-warning-symbolic");
                 self.show_error_dialog(
                     "Incorrect password",
                     "MPD has refused the provided password. Please note that if your MPD instance is not password-protected, providing one will also cause this error.",
@@ -1583,7 +1585,6 @@ impl EuphonicaWindow {
             }
             ConnectionState::Unauthenticated => {
                 imp.menu_btn.set_tooltip_text(Some("Not connected"));
-                imp.menu_btn.set_icon_name("birb-warning-symbolic");
                 self.show_error_dialog(
                     "Authentication Failed",
                     "No stored password with sufficient privileges could be found to authenticate with MPD. Please ensure that you have a running secret service, your login keyring is unlocked, and an MPD password with admin privileges have been set.",
@@ -1592,7 +1593,6 @@ impl EuphonicaWindow {
             }
             ConnectionState::CredentialStoreError => {
                 imp.menu_btn.set_tooltip_text(Some("Unauthenticated"));
-                imp.menu_btn.set_icon_name("birb-warning-symbolic");
                 self.show_error_dialog(
                     "Credential Store Error",
                     "Your MPD instance requires a password, but Euphonica could not access your default credential store to retrieve it. Please ensure that it has been unlocked before starting Euphonica.",
@@ -1600,19 +1600,24 @@ impl EuphonicaWindow {
                 );
             }
             ConnectionState::Connecting => {
-                imp.menu_btn.set_icon_name("birb-warning-symbolic");
+                error = false;
                 imp.menu_btn.set_tooltip_text(Some("Connecting"));
                 imp.should_populate_visible.set(false);
             }
             ConnectionState::Connected => {
-                imp.menu_btn
-                    .set_icon_name("birb-symbolic");
+                error = false;
                 imp.menu_btn.set_tooltip_text(Some("Connected"));
                 imp.should_populate_visible.set(true);
                 // Initialise content for the currently-visible view
                 self.maybe_populate_visible();
             }
             _ => {}
+        }
+        if error {
+            imp.menu_btn_icon
+                .set_icon_name(Some("birb-warning-symbolic"));
+        } else {
+            imp.menu_btn_icon.set_icon_name(Some("birb-symbolic"));
         }
     }
 
@@ -2082,6 +2087,22 @@ impl EuphonicaWindow {
         // Bind client state to app name widget
         let client = self.downcast_application().get_client();
         let state = client.get_client_state();
+
+        state
+            .bind_property(
+                "has-pending",
+                &self.imp().menu_btn_stack.get(),
+                "visible-child-name",
+            )
+            .transform_to(|_, pending: bool| {
+                if pending {
+                    Some("spinner".to_value())
+                } else {
+                    Some("birb".to_value())
+                }
+            })
+            .sync_create()
+            .build();
 
         state
             .bind_property(
