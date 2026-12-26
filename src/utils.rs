@@ -2,6 +2,10 @@ use crate::cache::sqlite;
 pub use crate::settings::settings_manager;
 use adw::prelude::*;
 use aho_corasick::AhoCorasick;
+use cpal::{
+    DeviceId, HostId,
+    traits::{DeviceTrait, HostTrait},
+};
 use gtk::{
     Ordering, gdk,
     gio::{self},
@@ -10,6 +14,7 @@ use gtk::{
 use image::{DynamicImage, imageops::FilterType};
 use mpd::status::AudioFormat;
 use once_cell::sync::Lazy;
+use rustc_hash::FxHashMap;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use std::cell::RefCell;
@@ -732,82 +737,326 @@ pub fn sync_animation(animation: &adw::TimedAnimation, should_run: bool) {
     }
 }
 
-/// Get PipeWire device names. Returns a list of pairs of (display name, node_name) strings
+// CPAL-based audio device enumeration helpers. Each host's quirks live in its own helper.
+// Shared conventions:
+// - Returned pairs are (display name, DeviceId::id()), e.g. display name and
+//   internal name. Callers decide which to save: either the full ID with host prefix
+//   or just the device ID after that.
+// - Validity: a device is kept iff the host answers with at least one
+//   supported config in the relevant direction. This yeets unrelated device handles.
+// - Display names fall back to the bare ID when the host has none.
+// - In case there are display name collisions, the helpers will append them with the raw IDs.
+//
+// TODO: cross-platform. CPAL's "Host" thing is only on Linux, BSD, etc and not macOS
+// or Windows. We'll need helpers treating them as one host each, without touching
+// CPAL's host machinery.
+
+// ============================== ALSA ======================================
+
+/// ALSA pcm IDs that are pure virtual devices or sound-server bridges rather
+/// than direct hardware paths. They either pass our filter rules without
+/// producing sound of their own (null, the dmix/dsnoop software mixers,
+/// the pipewire/pulse/jack/oss bridges) or fail to open in ways that
+/// can leak file descriptors (`equal`-style plugins are documented in cpal as
+/// poisoning the ALSA backend process-wide). Source: tried on my machine,
+/// none of these played anything via ALSA.
+const ALSA_BLACKLIST: &[&str] = &[
+    "null",
+    "alarm",
+    "vmix",
+    "dmix",
+    "dsnoop",
+    "pipewire",
+    "pulse",
+    "jack",
+    "oss",
+    "equal",
+    "ladspa",
+    "speex",
+    "speexrate",
+    "upmix",
+    "vdownmix",
+    "lavrate",
+    "samplerate",
+];
+
+/// Enumerate ALSA output devices as (display name, bare internal ID) pairs.
+///
+/// `current` is the caller's persisted selection in bare form; it is always
+/// included in the returned list and its configs are never checked since
+/// it's busy.
+// cpal defines `HostId::Alsa` only on these platforms.
 #[cfg(any(
     target_os = "linux",
+    target_os = "dragonfly",
     target_os = "freebsd",
-    target_os = "openbsd",
-    target_os = "netbsd",
-    target_os = "dragonfly"
+    target_os = "netbsd"
 ))]
-pub fn get_pipewire_devices(include_mpd_if_found: bool) -> Vec<(String, String)> {
-    use pipewire as pw;
-    use std::sync::{Arc, Mutex};
+pub fn cpal_alsa_output_devices(
+    current_id: Option<&str>,
+    full_annotated: bool,
+) -> Vec<(String, DeviceId)> {
+    let Ok(host) = cpal::host_from_id(HostId::Alsa) else {
+        return Vec::with_capacity(0);
+    };
+    if let Ok(mut res) = host.output_devices().map(|it| {
+        it.filter_map(|dev| {
+            let Ok(mut name) = dev.description().map(|desc| desc.name().to_owned()) else {
+                return None;
+            };
+            let Ok(id) = dev.id() else {
+                return None;
+            };
+            let bare = id.id();
 
-    let mainloop = Arc::new(
-        pw::main_loop::MainLoopBox::new(None)
-            .expect("get_devices: Unable to create a new PipeWire mainloop"),
-    );
-    let context = pw::context::ContextBox::new(mainloop.loop_(), None)
-        .expect("get_devices: Unable to get PipeWire context");
-    let core = context.connect(None).unwrap();
-    let registry = core.get_registry().unwrap();
-
-    let res = Arc::new(Mutex::new(Vec::new()));
-    let res_cloned = res.clone();
-    let _listener = registry
-        .add_listener_local()
-        .global(move |global| {
-            if global.type_ == pw::types::ObjectType::Node {
-                let props = global.props.as_ref().unwrap();
-                let node_name = props.get("node.name").unwrap();
-                if props
-                    .get("application.name")
-                    .is_some_and(|name| name == "Music Player Daemon")
-                    && include_mpd_if_found
-                {
-                    res_cloned
-                        .lock()
-                        .unwrap()
-                        .push((format!("MPD PipeWire ({node_name})"), node_name.to_owned()));
-                } else if props
-                    .get("media.class")
-                    .is_some_and(|mclass| mclass == "Audio/Sink" || mclass == "Stream/Output/Audio")
-                {
-                    res_cloned.lock().unwrap().push((
-                        props
-                            .get("node.description")
-                            .unwrap_or(node_name)
-                            .to_owned(),
-                        node_name.to_owned(),
-                    ));
+            // We already handle the Auto option everywhere ourselves so skip default
+            if bare == "default"
+                || (full_annotated && ALSA_BLACKLIST.contains(&bare))
+                || !bare.starts_with("hw:")
+            {
+                return None;
+            }
+            if full_annotated {
+                if bare.starts_with("plughw:") {
+                    name.push_str(" (direct + plugins)");
+                } else if bare.starts_with("hw:") {
+                    name.push_str(" (direct)");
                 }
             }
-        })
-        .register();
-
-    // Force roundtrip to return results once all globals have been received
-    let mainloop_clone = mainloop.clone();
-
-    // Queue a sync signal after processing all of the above so the loop knows when to stop.
-    let target_seq = core
-        .sync(0)
-        .expect("Cannot force PipeWire object enumeration roundtrip");
-
-    let roundtrip_listener = core
-        .add_listener_local()
-        .done(move |id, seq| {
-            if id == pw::core::PW_ID_CORE && seq.seq() == target_seq.seq() {
-                // println!("All globalobjects have been received, quitting get_devices mainloop");
-                mainloop_clone.quit();
+            // Busy short-circuit: keep the persisted device as-is without
+            // probing (opening it would fail while another process holds it).
+            if !current_id.is_some_and(|cur| cur == bare) {
+                // Validity: the device must answer with at least one supported
+                // output config
+                if let Ok(mut cfgs) = dev.supported_output_configs() {
+                    if cfgs.next().is_none() {
+                        return None;
+                    }
+                }
             }
+            return Some((device_display_name(Some(&name), &bare), id));
         })
-        .register();
+        .collect::<Vec<(String, DeviceId)>>()
+    }) {
+        disambiguate_colliding_displays(&mut res);
+        res
+    } else {
+        Vec::with_capacity(0)
+    }
+}
 
-    // Will block until all objects have been enumerated
-    mainloop.run();
-    roundtrip_listener.unregister();
+#[cfg(not(any(
+    target_os = "linux",
+    target_os = "dragonfly",
+    target_os = "freebsd",
+    target_os = "netbsd"
+)))]
+fn cpal_alsa_output_devices(_current: Option<&str>, _all_annotated: bool) -> Vec<(String, String)> {
+    // cpal has no ALSA host on this platform.
+    Vec::new()
+}
 
-    // TODO: avoid cloning here (currently done to skip all the locking mess)
-    res.lock().unwrap().clone()
+// ============================ PipeWire =====================================
+
+/// cpal's PipeWire host always prepends three synthetic entries to its device
+/// list. They are not real PipeWire nodes: their IDs must not be used as MPD
+/// `target` values or pipewire-rs `TARGET_OBJECT`s, so callers that aren't
+/// using CPAL under the hood must pass `include_synthetic_defaults =
+/// false`. The stream picker keeps them because cpal resolves them to the
+/// current default at stream time (autoconnect), which makes them useful
+/// "default device" choices there.
+const PIPEWIRE_SYNTHETIC_DEFAULTS: &[&str] = &["sink_default", "input_default", "output_default"];
+
+/// Enumerate PipeWire output devices.
+#[cfg(any(
+    target_os = "linux",
+    target_os = "dragonfly",
+    target_os = "freebsd",
+    target_os = "netbsd"
+))]
+pub fn cpal_pipewire_output_devices(include_synthetic_defaults: bool) -> Vec<(String, DeviceId)> {
+    let Ok(host) = cpal::host_from_id(HostId::PipeWire) else {
+        return Vec::with_capacity(0);
+    };
+    if let Ok(mut res) = host.output_devices().map(|it| {
+        it.filter_map(|dev| {
+            let Ok(id) = dev.id() else {
+                // Hotplug: the device vanished mid-enumeration.
+                return None;
+            };
+            let Ok(name) = dev.description().map(|desc| desc.name().to_owned()) else {
+                return None;
+            };
+            let bare = id.id().to_owned();
+            if !include_synthetic_defaults && PIPEWIRE_SYNTHETIC_DEFAULTS.contains(&bare.as_str()) {
+                return None;
+            }
+            // Validity: the device must answer with at least one supported
+            // output config.
+            if !dev
+                .supported_output_configs()
+                .is_ok_and(|mut configs| configs.next().is_some())
+            {
+                return None;
+            }
+            return Some((device_display_name(Some(&name), &bare), id));
+        })
+        .collect::<Vec<(String, DeviceId)>>()
+    }) {
+        disambiguate_colliding_displays(&mut res);
+        res
+    } else {
+        Vec::with_capacity(0)
+    }
+}
+
+#[cfg(not(any(
+    target_os = "linux",
+    target_os = "dragonfly",
+    target_os = "freebsd",
+    target_os = "netbsd"
+)))]
+fn cpal_pipewire_output_devices(_include_synthetic_defaults: bool) -> Vec<(String, DeviceId)> {
+    // cpal has no PipeWire host on this platform.
+    Vec::new()
+}
+
+/// Enumerate PipeWire input SINKS (only when cpal::DeviceDirection::Duplex).
+/// Pure input devices (microphones, `.monitor` sources) are excluded.
+/// cpal's synthetic default entries are ALWAYS excluded.
+#[cfg(any(
+    target_os = "linux",
+    target_os = "dragonfly",
+    target_os = "freebsd",
+    target_os = "netbsd"
+))]
+pub fn cpal_pipewire_input_sinks() -> Vec<(String, DeviceId)> {
+    let Ok(host) = cpal::host_from_id(HostId::PipeWire) else {
+        return Vec::with_capacity(0);
+    };
+    if let Ok(mut res) = host.input_devices().map(|it| {
+        it.filter_map(|dev| {
+            let Ok(id) = dev.id() else {
+                // Hotplug: the device vanished mid-enumeration.
+                return None;
+            };
+            let Ok(desc) = dev.description() else {
+                return None;
+            };
+            let bare = id.id().to_owned();
+            if PIPEWIRE_SYNTHETIC_DEFAULTS.contains(&bare.as_str()) {
+                return None;
+            }
+            // Duplex only, e.g. only show monitor sinks
+            if desc.direction() != cpal::DeviceDirection::Duplex {
+                return None;
+            }
+            // Validity: the device must answer with at least one supported
+            // INPUT config
+            if !dev
+                .supported_input_configs()
+                .is_ok_and(|mut configs| configs.next().is_some())
+            {
+                return None;
+            }
+            let name = desc.name();
+            return Some((device_display_name(Some(name), &bare), id));
+        })
+        .collect::<Vec<(String, DeviceId)>>()
+    }) {
+        disambiguate_colliding_displays(&mut res);
+        res
+    } else {
+        Vec::with_capacity(0)
+    }
+}
+
+#[cfg(not(any(
+    target_os = "linux",
+    target_os = "dragonfly",
+    target_os = "freebsd",
+    target_os = "netbsd"
+)))]
+fn cpal_pipewire_input_devices() -> Vec<(String, DeviceId)> {
+    Vec::new()
+}
+
+// ============================ PulseAudio ===================================
+
+/// Enumerate PulseAudio output devices (sinks).
+/// NOTE: cpal's PulseAudio backend enumerates via futures::executor::block_on,
+/// Call this only from the main thread via glib::idle_add_local_once.
+#[cfg(any(
+    target_os = "linux",
+    target_os = "dragonfly",
+    target_os = "freebsd",
+    target_os = "netbsd"
+))]
+pub fn cpal_pulseaudio_output_devices() -> Vec<(String, DeviceId)> {
+    let Ok(host) = cpal::host_from_id(HostId::PulseAudio) else {
+        return Vec::with_capacity(0);
+    };
+    let Ok(devices) = host.output_devices() else {
+        return Vec::with_capacity(0);
+    };
+    let mut res = Vec::with_capacity(0);
+    for device in devices {
+        let Ok(id) = device.id() else {
+            // Hot-unplugged
+            continue;
+        };
+        let Ok(name) = device.description().map(|desc| desc.name().to_owned()) else {
+            // Hot-unplugged
+            continue;
+        };
+        let bare = id.id().to_owned();
+        // Validity: sinks only (see the doc comment).
+        if !device
+            .supported_output_configs()
+            .is_ok_and(|mut configs| configs.next().is_some())
+        {
+            continue;
+        }
+        res.push((device_display_name(Some(&name), &bare), id));
+    }
+    disambiguate_colliding_displays(&mut res);
+    res
+}
+
+#[cfg(not(any(
+    target_os = "linux",
+    target_os = "dragonfly",
+    target_os = "freebsd",
+    target_os = "netbsd"
+)))]
+fn cpal_pulseaudio_output_devices() -> Vec<(String, DeviceId)> {
+    Vec::new()
+}
+
+/// cpal's display name for a device, falling back to the bare internal ID
+/// when the host has none (or errors out mid-enumeration).
+fn device_display_name(maybe_name: Option<&str>, bare: &str) -> String {
+    let name = maybe_name.unwrap_or_default();
+    if name.is_empty() || name == "unknown" {
+        bare.to_owned()
+    } else {
+        name.to_owned()
+    }
+}
+
+/// For names that collide, append bare IDs.
+fn disambiguate_colliding_displays(list: &mut [(String, DeviceId)]) {
+    let mut counts: FxHashMap<&str, usize> = FxHashMap::default();
+    for (display, _) in list.iter() {
+        *counts.entry(display.as_str()).or_default() += 1;
+    }
+    let colliding: Vec<bool> = list
+        .iter()
+        .map(|(display, _)| counts[display.as_str()] > 1)
+        .collect();
+    for ((display, id), is_colliding) in list.iter_mut().zip(colliding) {
+        if is_colliding {
+            *display = format!("{display} ({})", id.id());
+        }
+    }
 }

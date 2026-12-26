@@ -75,6 +75,7 @@ pub fn map_output_plugin_icon(plugin_name: &str) -> &'static str {
         "alsa" => "alsa-symbolic",
         "pulse" => "pulseaudio-symbolic",
         "pipewire" => "pipewire-symbolic",
+        "snapcast" => "snapcast-symbolic",
         _ => "soundcard-symbolic",
     }
 }

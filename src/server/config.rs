@@ -1,14 +1,15 @@
 use crate::{
     config::VERSION,
-    utils::{get_app_cache_path, get_pipewire_devices, get_standalone_playlists_path},
+    utils::{
+        cpal_alsa_output_devices, cpal_pipewire_output_devices, cpal_pulseaudio_output_devices,
+        get_app_cache_path, get_standalone_playlists_path,
+    },
 };
-#[cfg(target_os = "linux")]
-use alsa::{self, device_name::HintIter};
 use derivative::Derivative;
 use once_cell::sync::Lazy;
 use regex::Regex;
 use rustc_hash::FxHashMap;
-use std::ffi::CString;
+
 /// Config file generator, for use with the managed MPD instance.
 /// Since it's only meant for the above case, there is no need to allow configuring things like state file,
 /// sticker DB or bind_to_address. These things are always on & fully abstracted away to minimise fuss.
@@ -392,25 +393,30 @@ pub enum OutputType {
 
 impl OutputType {
     /// Return plugin-specific configuration, with valid values initialised with
-    /// what the local system currently has.
-    pub fn get_config_spec(&self) -> Vec<ConfigSpec> {
+    /// what the local system currently has. `existing` carries the output's
+    /// current plugin config as (key, value) pairs so device combos can keep
+    /// the persisted selection (and short-circuit ALSA's busy-device probe).
+    ///
+    /// NOTE: the PulseAudio branch enumerates devices via cpal, whose
+    /// PulseAudio backend uses `futures::executor::block_on` — this must not
+    /// run inside a futures-executor context (including glib `spawn_local`
+    /// task polls). All current callers run synchronously on the main thread
+    /// (preferences/onboarding setup and GTK signal handlers).
+    pub fn get_config_spec(&self, existing: &[(String, String)]) -> Vec<ConfigSpec> {
         match &self {
             #[cfg(target_os = "linux")]
             &Self::Alsa => {
                 let mut display_internal_pairs = vec![("Auto".into(), "default".into())];
-                // For now only allow selection of playback devices (ALSA calls them "pcm", doesn't mean they only play PCM).
-                let i = HintIter::new(None, &*CString::new("pcm").unwrap()).unwrap();
-                for a in i.into_iter() {
-                    if let (Some(display), Some(internal), Some(dir)) =
-                        (a.desc, a.name, a.direction)
-                    {
-                        if dir == alsa::Direction::Playback {
-                            println!("  Display name {}, Internal name {}", &display, &internal);
-                            // By default display names are on two lines, both of which are necessary to tell one device from another.
-                            display_internal_pairs.push((display, internal));
-                        }
-                    }
-                }
+                // Playback devices only, hw: handles only (parity with the old
+                // HintIter("hw") list). The persisted device is passed in bare
+                // form so the busy-device short-circuit keeps it even while
+                // the managed MPD holds it open.
+                display_internal_pairs.extend(cpal_alsa_output_devices(
+                    existing
+                            .iter()
+                            .find_map(|(k, v)| if k == "device" {Some(v.as_str())} else {None}),
+                    false
+                ).into_iter().map(|(name, id)| (name, id.id().to_owned())));
                 vec![
                     ConfigSpec {
                         key: "device",
@@ -586,8 +592,11 @@ impl OutputType {
                 target_os = "dragonfly"
             ))]
             OutputType::PipeWire => {
-                // FIXME: BLOCKING LOGIC
-                let display_and_node_names = get_pipewire_devices(false);
+                // Synthetic default entries are not valid MPD targets; on
+                // platforms without a cpal PipeWire host the list is empty,
+                // so no `target` override is written and the PipeWire manager
+                // selects a target.
+                let display_and_node_names = cpal_pipewire_output_devices(false).into_iter().map(|(name, id)| (name, id.id().to_owned())).collect();
                 vec![
                     ConfigSpec {
                         key: "target",
@@ -619,6 +628,10 @@ impl OutputType {
                 target_os = "dragonfly"
             ))]
             OutputType::Pulse => {
+                // On platforms without a cpal PulseAudio host the list is
+                // empty, so no `sink` override is written and MPD uses its
+                // default sink.
+                let display_and_sink_names = cpal_pulseaudio_output_devices().into_iter().map(|(name, id)| (name, id.id().to_owned())).collect();
                 vec![
                     ConfigSpec {
                         key: "server",
@@ -626,16 +639,12 @@ impl OutputType {
                         subtitle: None,
                         value_type: ConfigValueType::Text
                     },
-                    // Too lazy to implement auto sink names fetching here.
-                    // Most people use PipeWire these days anyway.
                     ConfigSpec {
                         key: "sink",
                         title: "Override sink".into(),
                         subtitle: None,
-                        value_type: ConfigValueType::Text
+                        value_type: ConfigValueType::Combo(display_and_sink_names)
                     },
-                    // Too lazy to implement auto sink names fetching here.
-                    // Most people use PipeWire these days anyway.
                     ConfigSpec {
                         key: "media_role",
                         title: "Media role".into(),

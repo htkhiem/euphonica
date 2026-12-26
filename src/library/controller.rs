@@ -4,7 +4,9 @@ use crate::{
         Error as ClientError, MpdWrapper, Result as ClientResult, StickerSetMode,
         state::StickersSupportLevel,
     },
-    common::{Album, Artist, ConnectionState, DynamicPlaylist, INode, Song, Stickers, parse_date, tags},
+    common::{
+        Album, Artist, ConnectionState, DynamicPlaylist, INode, Song, Stickers, parse_date, tags,
+    },
     library::Tag,
     player::Player,
     utils::{APP_THREAD_POOL, settings_manager},
