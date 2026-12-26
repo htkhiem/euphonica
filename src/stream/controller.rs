@@ -201,7 +201,9 @@ impl AudioStream {
         }
 
         // Won't run in Standalone Mode
-        let conn_settings = imp.conn_settings.get_or_init(|| settings_manager().child("client"));
+        let conn_settings = imp
+            .conn_settings
+            .get_or_init(|| settings_manager().child("client"));
         conn_settings.connect_changed(
             Some("mpd-use-own-server"),
             clone!(
@@ -478,7 +480,11 @@ impl AudioStream {
         // Get current output config. This call also
         // No config reset allowed here, as this func is also run on changes to the config itself.
         // Allowing it to mutate config will result in a recursed call.
-        let Some(device) = StreamConfig::init(false).ok().map(|c| c.output_device).flatten() else {
+        let Some(device) = StreamConfig::init(false)
+            .ok()
+            .map(|c| c.output_device)
+            .flatten()
+        else {
             return;
         };
 
@@ -488,11 +494,9 @@ impl AudioStream {
 
         // Ensure sink is compatible with current format AND selection.
         // Take care to end borrow before take().
-        let rebuild = imp
-            .sink
-            .borrow()
-            .as_ref()
-            .map_or(true, |existing| existing.format() != format || !existing.selection_matches(&device_id));
+        let rebuild = imp.sink.borrow().as_ref().map_or(true, |existing| {
+            existing.format() != format || !existing.selection_matches(&device_id)
+        });
         if !rebuild {
             // No need to rebuild sink
             return;

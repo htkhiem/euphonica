@@ -60,8 +60,6 @@ const INITIAL_QUICK_SYNCS: u32 = 50;
 const MAX_RECONNECT_DELAY_SECS: u32 = 30;
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
 const STOP_POLL_INTERVAL: Duration = Duration::from_millis(250);
-// Ours
-const STATS_INTERVAL: Duration = Duration::from_millis(1000); // local only for sending stats to UI.
 
 pub struct StreamSession<'a> {
     pub host: &'a str,
@@ -177,6 +175,7 @@ impl<'a> StreamSession<'a> {
         let mut quick_syncs = INITIAL_QUICK_SYNCS;
         let mut tick = QUICK_SYNC_INTERVAL;
         // Do `Time` sync once at loop start then follow cadence
+        // Also report buffer age there.
         let mut next_time_due = Instant::now();
 
         loop {
@@ -191,6 +190,12 @@ impl<'a> StreamSession<'a> {
                     &MessagePayload::Time(Time::new()),
                 )
                 .map_err(|e| format!("sending Time: {e}"))?;
+                let _ = self.event_tx.try_send(EngineEvent::Stats {
+                    age_ms: self
+                        .buffer
+                        .lock()
+                        .map_or(0, |buffer| buffer.buffer_age_ms()),
+                });
                 next_time_due += tick;
                 if quick_syncs > 0 {
                     quick_syncs -= 1;

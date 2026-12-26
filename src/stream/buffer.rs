@@ -98,6 +98,7 @@ pub struct SyncBuffer {
     format: SampleFormat,
     chunks: VecDeque<Chunk>,
     buffer_ms: i64,
+    last_age_ms: i64,
     hard_sync: bool,
 }
 
@@ -107,12 +108,17 @@ impl SyncBuffer {
             format,
             chunks: VecDeque::new(),
             buffer_ms: 1000, // MPD hardcoded this
+            last_age_ms: 0,
             hard_sync: true,
         }
     }
 
     pub fn set_buffer_ms(&mut self, ms: i64) {
         self.buffer_ms = ms;
+    }
+
+    pub fn buffer_age_ms(&self) -> i64 {
+        self.last_age_ms
     }
 
     pub fn format(&self) -> SampleFormat {
@@ -207,8 +213,10 @@ impl SyncBuffer {
 
         // If chunk is ahead of playhead, insert silent frames until then.
         // Don't play ahead of the server playhead as we'd needlessly consume our local buffer that way.
+        let last_age = curr.age(at_server_usec, self.buffer_ms, output_buffer_dac_time_usec);
+        self.last_age_ms = last_age;
         let silent_frames =
-            (((-curr.age(at_server_usec, self.buffer_ms, output_buffer_dac_time_usec)) as f64
+            (((-last_age) as f64
                 * self.format.rate() as f64
                 / 1_000_000.0) as u32)
                 .min(frames);
