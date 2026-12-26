@@ -25,7 +25,7 @@ use std::{
 
 use crate::{
     player::Player,
-    utils::{get_pipewire_devices, settings_manager},
+    utils::{cpal_pipewire_input_sinks, settings_manager},
 };
 
 // Based on https://gitlab.freedesktop.org/pipewire/pipewire-rs/-/raw/main/pipewire/examples/audio-capture.rs
@@ -206,15 +206,15 @@ impl FftBackendImpl for PipeWireFftBackend {
                 fg_sender,
                 move || {
                     // Get list of devices
-                    let display_and_node_names = get_pipewire_devices(true);
+                    let names_ids = cpal_pipewire_input_sinks();
                     let settings = settings_manager().child("client");
                     let _last_device = settings.string("pipewire-last-device");
                     let last_device = _last_device.as_str();
                     {
                         let mut devices_lock = devices.lock().unwrap();
-                        for (display_name, node_name) in display_and_node_names.into_iter() {
+                        for (display_name, id) in names_ids.into_iter() {
                             devices_lock.push(OutputNode {
-                                node_name,
+                                node_name: id.id().to_owned(),
                                 display_name,
                             });
                         }

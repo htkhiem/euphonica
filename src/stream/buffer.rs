@@ -216,10 +216,7 @@ impl SyncBuffer {
         let last_age = curr.age(at_server_usec, self.buffer_ms, output_buffer_dac_time_usec);
         self.last_age_ms = last_age;
         let silent_frames =
-            (((-last_age) as f64
-                * self.format.rate() as f64
-                / 1_000_000.0) as u32)
-                .min(frames);
+            (((-last_age) as f64 * self.format.rate() as f64 / 1_000_000.0) as u32).min(frames);
         let silent_bytes = (silent_frames as usize)
             .saturating_mul(frame_size)
             .min(output.len());

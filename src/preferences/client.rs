@@ -8,12 +8,10 @@ use std::{
 use crate::stream::{AudioStreamState, config as stream_config};
 use adw::prelude::*;
 use adw::subclass::prelude::*;
-use cpal::HostId;
 use gtk::{
     CompositeTemplate, gdk,
     glib::{self, WeakRef, closure_local},
 };
-use itertools::Itertools;
 
 use cpal::traits::{DeviceTrait, HostTrait};
 use glib::clone;
@@ -32,7 +30,10 @@ use crate::{
     player::{FftStatus, Player},
     preferences::Preferences,
     server::{Resampler, SoxrPreset, config::MpdConfig},
-    utils::{self, get_standalone_config_path, settings_manager},
+    utils::{
+        self, cpal_alsa_output_devices, cpal_pipewire_output_devices,
+        cpal_pulseaudio_output_devices, get_standalone_config_path, settings_manager,
+    },
 };
 use crate::{preferences::outputs::AudioOutputs, server::config::OutputConfig};
 
@@ -107,6 +108,8 @@ fn set_row_error(row: &impl IsA<gtk::Widget>, has_error: bool) {
 }
 
 mod imp {
+    use cpal::HostId;
+
     use super::*;
 
     #[derive(Debug, Default, CompositeTemplate)]
@@ -909,47 +912,27 @@ mod imp {
                 .string("mpd-snapcast-output-device")
                 .to_string();
             let host = self.current_output_server();
-            // Some libraries, like ALSA, show a crap tonne of device handles, many of which aren't for playback
-            // Here we'll attempt to enumerate the output configs of every of them. Only handles that can answer
-            // that enumeration are kept.
-            let Ok(devices) = host.output_devices().map(|iter| {
-                iter.filter(|d| {
-                    let Ok(id) = d.id() else {
-                        return false;
-                    };
-                    // Validity:
-                    // If ALSA, must be hw (others aren't convenient)
-                    if id.host() == HostId::Alsa {
-                        // Short circuit if current device (ALSA won't let us enumerate a busy one)
-                        &id.to_string() == &current
-                            || (d.supported_output_configs()
-                            .is_ok_and(|configs| configs.try_len().is_ok_and(|len| len > 0))
-                            // Only play via directly controlled device handles since we do resampling ourselves
-                            && id.id().starts_with("hw"))
-                    } else {
-                        d.supported_output_configs()
-                            .is_ok_and(|configs| configs.try_len().is_ok_and(|len| len > 0))
-                    }
-                })
-            }) else {
-                return;
-            };
-            let options = devices
-                .filter_map(|d| {
-                    // Can throw error if device is now disconnected
-                    let desc = d.description().ok()?.name().to_owned();
-                    let id = d.id().ok()?.to_string();
-                    Some((desc, id))
-                })
-                .collect::<Vec<(String, String)>>();
+            // Euphonica's cpal build offers exactly these three hosts (see
+            // populate_cpal_hosts).
+            let options = match host.id() {
+                HostId::Alsa => {
+                    cpal_alsa_output_devices(Some(current.trim_start_matches("alsa:")), true)
+                }
+                HostId::PipeWire => {
+                    // Keep cpal's synthetic default entries: they work for
+                    // streaming (cpal autoconnects to the current default)
+                    // and the default-device fallback below relies on them.
+                    cpal_pipewire_output_devices(true)
+                }
+                HostId::PulseAudio => cpal_pulseaudio_output_devices(),
+            }
+            .into_iter()
+            .map(|(display, id)| (display, id.to_string()))
+            .collect::<Vec<(String, String)>>();
             let model = DualStringList::from_string_pairs(&options);
             self.mpd_snapcast_output_device.set_model(Some(&model));
 
             // Select the last used device if the library still reports it
-            let current = settings_manager()
-                .child("client")
-                .string("mpd-snapcast-output-device")
-                .to_string();
             let idx = model.find(&current);
             let idx = if idx == u32::MAX {
                 if let Some(id) = host.default_output_device().map(|d| d.id().ok()).flatten() {
@@ -966,7 +949,6 @@ mod imp {
             self.suppress_device_writeback.set(false);
         }
 
-        // TODO: refactor to be CPAL-based
         pub fn update_pipewire_device_list(&self, maybe_devices: Option<Vec<String>>) {
             self.pipewire_devices.set_model(
                 maybe_devices
@@ -980,7 +962,6 @@ mod imp {
             );
         }
 
-        // TODO: refactor to be CPAL-based
         pub fn update_pipewire_current_device(&self, curr_device: Option<i32>) {
             // Position -1 means auto.
             if let Some(curr_device) = curr_device {

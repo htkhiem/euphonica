@@ -194,9 +194,7 @@ impl ResamplerWrapper {
             out.fill(0.0);
             return;
         };
-        if let Err(e) = resampler
-            .process_into_buffer(&in_adapter, &mut out_adapter, None)
-        {
+        if let Err(e) = resampler.process_into_buffer(&in_adapter, &mut out_adapter, None) {
             eprintln!("[snapcast] resampler not resampling: {e}"); // brain not braining
             out.fill(0.0);
             return;

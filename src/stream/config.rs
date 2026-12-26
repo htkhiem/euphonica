@@ -71,7 +71,7 @@ impl StreamConfig {
                 if can_reset {
                     let _ = s.set_string("mpd-snapcast-output-server", &fallback.id().to_string());
                 }
-                return fallback
+                return fallback;
             });
         let output_device = cpal::DeviceId::from_str(&s.string("mpd-snapcast-output-device"))
             .ok()
