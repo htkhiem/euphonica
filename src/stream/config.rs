@@ -76,7 +76,7 @@ impl StreamConfig {
             .or_else(|| {
                 let fallback = output_server.default_output_device();
                 if can_reset && let Some(device) = fallback.as_ref() {
-                    let _ = s.set_string("mpd-snapcast-stream-device", &device.id().unwrap().id().to_string());
+                    let _ = s.set_string("mpd-snapcast-output-device", &device.id().unwrap().id().to_string());
                 }
                 fallback
             });

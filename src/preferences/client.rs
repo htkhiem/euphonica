@@ -5,14 +5,15 @@ use std::{
     str::FromStr,
 };
 
+use crate::stream::{AudioStreamState, config as stream_config};
 use adw::prelude::*;
 use adw::subclass::prelude::*;
+use cpal::HostId;
 use gtk::{
     CompositeTemplate, gdk,
     glib::{self, WeakRef, closure_local},
 };
-
-use crate::stream::{AudioStreamState, config as stream_config};
+use itertools::Itertools;
 
 use cpal::traits::{DeviceTrait, HostTrait};
 use glib::clone;
@@ -894,8 +895,36 @@ mod imp {
 
         /// Populate the device combo with what the selected server reports.
         pub fn populate_stream_output_devices(&self) {
+            let current = dbg!(
+                settings_manager()
+                    .child("client")
+                    .string("mpd-snapcast-output-device")
+                    .to_string()
+            );
             let host = self.current_output_server();
-            let Ok(devices) = host.output_devices() else {
+            // Some libraries, like ALSA, show a crap tonne of device handles, many of which aren't for playback
+            // Here we'll attempt to enumerate the output configs of every of them. Only handles that can answer
+            // that enumeration are kept.
+            let Ok(devices) = host.output_devices().map(|iter| {
+                iter.filter(|d| {
+                    let Ok(id) = d.id() else {
+                        return false;
+                    };
+                    // Validity:
+                    // If ALSA, must be hw (others aren't convenient)
+                    if id.host() == HostId::Alsa {
+                        // Short circuit if current device (ALSA won't let us enumerate a busy one)
+                        &id.to_string() == &current
+                            || (d.supported_output_configs()
+                            .is_ok_and(|configs| configs.try_len().is_ok_and(|len| len > 0))
+                            // Only play via directly controlled device handles since we do resampling ourselves
+                            && id.id().starts_with("hw"))
+                    } else {
+                        d.supported_output_configs()
+                            .is_ok_and(|configs| configs.try_len().is_ok_and(|len| len > 0))
+                    }
+                })
+            }) else {
                 return;
             };
             let options = devices
@@ -906,7 +935,7 @@ mod imp {
                     Some((desc, id))
                 })
                 .collect::<Vec<(String, String)>>();
-            let model = dbg!(DualStringList::from_string_pairs(&options));
+            let model = DualStringList::from_string_pairs(&options);
             self.mpd_snapcast_output_device.set_model(Some(&model));
 
             // Select the last used device if the library still reports it
@@ -1302,7 +1331,7 @@ impl ClientPreferences {
                     let out_s = imp.current_output_server();
                     let _ = settings_manager()
                         .child("client")
-                        .set_string("mpd-snapcast-output-server", &out_s.id().to_string());
+                        .set_string("mpd-snapcast-output-server", &dbg!(out_s.id().to_string()));
                     imp.populate_stream_output_devices();
                 }
             ));
@@ -1320,7 +1349,7 @@ impl ClientPreferences {
                     {
                         let _ = settings_manager()
                             .child("client")
-                            .set_string("mpd-snapcast-output-device", &id);
+                            .set_string("mpd-snapcast-output-device", &dbg!(id));
                     }
                 }
             ));
