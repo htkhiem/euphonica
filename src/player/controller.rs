@@ -2109,34 +2109,34 @@ impl Player {
             .map(|lyrics| lyrics.to_string())
     }
 
-    pub fn import_lyrics(&self, text: &str) {
-        if let Some(curr_song) = self.current_song()
-            && let Ok(lyrics) = Lyrics::try_from_synced_lrclib_str(text)
-                .or_else(|_| Lyrics::try_from_plain_lrclib_str(text))
-        {
-            sqlite::write_lyrics(curr_song.get_inner(), Some(&lyrics))
-                .expect("Unable to import lyrics into SQLite DB");
+    pub fn import_lyrics(&self, text: &str) -> Result<(), sqlite::Error> {
+        let Ok(lyrics) = Lyrics::try_from_synced_lrclib_str(text)
+            .or_else(|_| Lyrics::try_from_plain_lrclib_str(text))
+        else {
+            return Ok(());
+        };
+
+        self.import_lyrics_obj(lyrics)
+    }
+
+    pub fn import_lyrics_obj(&self, lyrics: Lyrics) -> Result<(), sqlite::Error> {
+        if let Some(curr_song) = self.current_song() {
+            sqlite::write_lyrics(curr_song.get_inner(), Some(&lyrics))?;
             self.abort_lyrics_fetch();
             self.update_lyrics(Some(lyrics));
         }
+
+        Ok(())
     }
 
-    pub fn import_lyrics_obj(&self, lyrics: Lyrics) {
+    pub fn clear_lyrics(&self) -> Result<(), sqlite::Error> {
         if let Some(curr_song) = self.current_song() {
-            sqlite::write_lyrics(curr_song.get_inner(), Some(&lyrics))
-                .expect("Unable to import lyrics into SQLite DB");
-            self.abort_lyrics_fetch();
-            self.update_lyrics(Some(lyrics));
-        }
-    }
-
-    pub fn clear_lyrics(&self) {
-        if let Some(curr_song) = self.current_song() {
-            sqlite::write_lyrics(curr_song.get_inner(), None)
-                .expect("Unable to clear lyrics from DB");
+            sqlite::write_lyrics(curr_song.get_inner(), None)?;
             self.abort_lyrics_fetch();
             self.update_lyrics(None);
         }
+
+        Ok(())
     }
 
     pub async fn rate_current_song(&self, score: Option<i8>) -> ClientResult<()> {

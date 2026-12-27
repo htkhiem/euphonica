@@ -414,6 +414,7 @@ pub enum Error {
     ObjectToDoc(bson::error::Error),
     DocToBytes(bson::error::Error),
     Db(SqliteError),
+    Pool(r2d2::Error),
     InsufficientKey,
     KeyAlreadyExists,
     Filesystem,
@@ -919,7 +920,7 @@ pub fn find_lyrics(uri: &str) -> Result<Option<Lyrics>, Error> {
 }
 
 pub fn write_lyrics(song: &SongInfo, lyrics: Option<&Lyrics>) -> Result<(), Error> {
-    let mut conn = SQLITE_POOL.get().unwrap();
+    let mut conn = SQLITE_POOL.get().map_err(Error::Pool)?;
     let tx = conn.transaction().map_err(Error::Db)?;
     tx.execute("delete from songs where uri = ?1", params![&song.file])
         .map_err(Error::Db)?;
