@@ -69,6 +69,8 @@
     <file alias="albumart-placeholder-thumb.png">gtk/textures/albumart-placeholder-thumb.png</file>
   </gresource>
   <gresource prefix="/io/github/htkhiem/Euphonica/icons/scalable/actions/">
+  <file preprocess="xml-stripblanks" alias="birb-symbolic.svg">gtk/icons/birb-symbolic.svg</file>
+    <file preprocess="xml-stripblanks" alias="birb-warning-symbolic.svg">gtk/icons/birb-warning-symbolic.svg</file>
     <file preprocess="xml-stripblanks" alias="brush-symbolic.svg">gtk/icons/brush-symbolic.svg</file>
     <file preprocess="xml-stripblanks" alias="view-sort-descending-symbolic.svg">gtk/icons/view-sort-descending-symbolic.svg</file>
     <file preprocess="xml-stripblanks" alias="view-sort-ascending-symbolic.svg">gtk/icons/view-sort-ascending-symbolic.svg</file>
