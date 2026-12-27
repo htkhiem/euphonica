@@ -1005,6 +1005,11 @@ impl MpdWrapper {
         self.send_task(Task::ClearQueue(s), false, r).await
     }
 
+    pub async fn clear_queue_except_current(&self) -> ClientResult<()> {
+        let (s, r) = oneshot::channel();
+        self.foreground(Task::ClearQueueExceptCurrent(s), r).await
+    }
+
     pub async fn seek_current_song(&self, position: f64) -> ClientResult<()> {
         let (s, r) = oneshot::channel();
         self.send_task(Task::Seek(position, s), false, r).await
