@@ -435,15 +435,18 @@ impl Song {
     /// This is a shortcut to compare songs by their albums without actually
     /// parsing into Album objects themselves.
     pub fn album_comp_id(&self) -> Option<&str> {
-        let inner = self.get_inner();
-        if inner.album.is_some() {
-            inner
-                .album_mbid
-                .as_deref()
-                .or(Some(strip_filename_linux(&inner.file)))
-        } else {
-            None
-        }
+        album_comp_id_of(self.get_inner())
+    }
+}
+
+/// Same as [`Song::album_comp_id`], but for a raw MPD song entry.
+pub fn album_comp_id_of(info: &SongInfo) -> Option<&str> {
+    if info.album.is_some() {
+        info.album_mbid
+            .as_deref()
+            .or(Some(strip_filename_linux(&info.file)))
+    } else {
+        None
     }
 }
 
