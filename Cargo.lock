@@ -653,6 +653,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "config"
+version = "0.99.8"
+
+[[package]]
 name = "cookie-factory"
 version = "0.3.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -923,6 +927,7 @@ dependencies = [
  "base64",
  "bson",
  "chrono",
+ "config",
  "derivative",
  "duplicate",
  "futures",
