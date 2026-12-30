@@ -33,7 +33,8 @@ endif
 application_id = 'io.github.htkhiem.Euphonica@0@'.format(profile)
 
 subdir('data')
-subdir('src')
+subdir('crates/config/src')
+subdir('crates/euphonica/src')
 subdir('po')
 
 gnome.post_install(
