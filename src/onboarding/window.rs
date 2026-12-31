@@ -161,6 +161,7 @@ mod imp {
         pub has_library_path: Cell<bool>,
         pub valid_host: Cell<bool>,
         pub valid_port: Cell<bool>,
+        pub valid_unix_socket: Cell<bool>,
 
         pub standalone_cfg: RefCell<MpdConfig>,
         pub app: WeakRef<EuphonicaApplication>,
@@ -493,6 +494,31 @@ mod imp {
                 }
             ));
             // Client mode
+            client_settings
+                .bind(
+                    "mpd-use-unix-socket",
+                    &self.mpd_use_unix_socket.get(),
+                    "active",
+                )
+                .build();
+            self.mpd_use_unix_socket.connect_active_notify(clone!(
+                #[weak(rename_to = this)]
+                self,
+                move |_| {
+                    this.update_test_config_btn_sensitivity();
+                }
+            ));
+            self.on_unix_socket_changed();
+            self.mpd_unix_socket.connect_changed(clone!(
+                #[weak(rename_to = this)]
+                self,
+                move |_| {
+                    this.on_unix_socket_changed();
+                }
+            ));
+            client_settings
+                .bind("mpd-unix-socket", &self.mpd_unix_socket.get(), "text")
+                .build();
             self.on_hostname_changed();
             self.mpd_host.connect_changed(clone!(
                 #[weak(rename_to = this)]
@@ -525,6 +551,20 @@ mod imp {
                             .to_variant(),
                     )
                 })
+                .build();
+            client_settings
+                .bind(
+                    "mpd-download-album-art",
+                    &self.mpd_download_album_art.get(),
+                    "active",
+                )
+                .build();
+            client_settings
+                .bind(
+                    "mpd-backup-metadata",
+                    &self.mpd_backup_meta_as_stickers.get(),
+                    "active",
+                )
                 .build();
             let password_field = self.mpd_password.get();
             glib::spawn_future_local(async move {
@@ -632,6 +672,8 @@ mod imp {
                     self.has_library_path.get()
                         && self.outputs_box.is_valid()
                         && (!self.mpd_override_exec_path.is_active() || self.valid_exec_path.get())
+                } else if self.mpd_use_unix_socket.is_active() {
+                    self.valid_unix_socket.get()
                 } else {
                     self.valid_host.get() && self.valid_port.get()
                 });
@@ -727,6 +769,22 @@ mod imp {
                     entry_row.remove_css_class("error");
                 }
                 self.valid_port.set(true);
+            }
+            self.update_test_config_btn_sensitivity();
+        }
+
+        fn on_unix_socket_changed(&self) {
+            let entry_row = self.mpd_unix_socket.get();
+            if entry_row.text_length() == 0 {
+                if !entry_row.has_css_class("error") {
+                    entry_row.add_css_class("error");
+                }
+                self.valid_unix_socket.set(false);
+            } else {
+                if entry_row.has_css_class("error") {
+                    entry_row.remove_css_class("error");
+                }
+                self.valid_unix_socket.set(true);
             }
             self.update_test_config_btn_sensitivity();
         }
