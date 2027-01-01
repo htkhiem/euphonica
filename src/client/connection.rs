@@ -1189,7 +1189,10 @@ impl Connection {
                                         &format!("playlist:{}", old),
                                         &format!("playlist:{}", new),
                                     ) {
-                                        eprintln!("[WARNING] Unable to migrate cover file: {:?}", e);
+                                        eprintln!(
+                                            "[WARNING] Unable to migrate cover file: {:?}",
+                                            e
+                                        );
                                     }
                                 }
                                 res

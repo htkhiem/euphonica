@@ -194,11 +194,13 @@ impl OutputRow {
         // TODO: stop hardcoding the beginning idx (fragile once we add more stuff before config rows).
         let mut idx = 0;
         let listbox = self.imp().inner.get();
+        // Borrow before moving them into the lookup map
+        let specs = typ.get_config_spec(&existing);
         let mut existing_map = FxHashMap::default();
         for (k, v) in existing {
             existing_map.insert(k, v);
         }
-        for config_spec in typ.get_config_spec() {
+        for config_spec in specs {
             idx += 1;
             let val = existing_map.get(config_spec.key).map(|s| s.as_str());
             let row = ConfigRow::from_config_spec(config_spec, val);

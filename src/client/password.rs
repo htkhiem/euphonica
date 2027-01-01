@@ -9,7 +9,11 @@ pub fn get_mpd_password_schema() -> Schema {
     attributes.insert("type", SchemaAttributeType::String);
 
     // Follow settings.rs: share creds with release build
-    Schema::new(APPLICATION_ID.trim_end_matches(".Devel"), SchemaFlags::NONE, attributes)
+    Schema::new(
+        APPLICATION_ID.trim_end_matches(".Devel"),
+        SchemaFlags::NONE,
+        attributes,
+    )
 }
 
 pub fn get_mpd_password() -> Result<Option<String>, GError> {

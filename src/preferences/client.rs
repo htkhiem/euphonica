@@ -5,15 +5,18 @@ use std::{
     str::FromStr,
 };
 
+use crate::stream::{AudioStreamState, config as stream_config};
 use adw::prelude::*;
 use adw::subclass::prelude::*;
 use gtk::{
-    CompositeTemplate,
+    CompositeTemplate, gdk,
     glib::{self, WeakRef, closure_local},
 };
 
+use cpal::traits::{DeviceTrait, HostTrait};
 use glib::clone;
 
+use crate::common::list_models::{DualStringList, DualStringObject};
 use mpd::status::AudioFormat;
 
 use crate::{
@@ -27,7 +30,10 @@ use crate::{
     player::{FftStatus, Player},
     preferences::Preferences,
     server::{Resampler, SoxrPreset, config::MpdConfig},
-    utils::{self, get_standalone_config_path, settings_manager},
+    utils::{
+        self, cpal_alsa_output_devices, cpal_pipewire_output_devices,
+        cpal_pulseaudio_output_devices, get_standalone_config_path, settings_manager,
+    },
 };
 use crate::{preferences::outputs::AudioOutputs, server::config::OutputConfig};
 
@@ -102,6 +108,8 @@ fn set_row_error(row: &impl IsA<gtk::Widget>, has_error: bool) {
 }
 
 mod imp {
+    use cpal::HostId;
+
     use super::*;
 
     #[derive(Debug, Default, CompositeTemplate)]
@@ -158,6 +166,44 @@ mod imp {
         pub mpd_download_album_art: TemplateChild<adw::SwitchRow>,
         #[template_child]
         pub mpd_backup_meta_as_stickers: TemplateChild<adw::SwitchRow>,
+
+        // Snapcast streaming
+        #[template_child]
+        pub streaming_group: TemplateChild<adw::PreferencesGroup>,
+        #[template_child]
+        pub mpd_snapcast_stream: TemplateChild<adw::SwitchRow>,
+        #[template_child]
+        pub mpd_snapcast_stream_host: TemplateChild<adw::EntryRow>,
+        #[template_child]
+        pub mpd_snapcast_stream_port: TemplateChild<adw::EntryRow>,
+        #[template_child]
+        pub mpd_snapcast_output_server: TemplateChild<adw::ComboRow>,
+        #[template_child]
+        pub mpd_snapcast_output_device: TemplateChild<adw::ComboRow>,
+        /// Flags used to break the notify loop (programmatic set->notify->set->notify->...).
+        /// Technically we can programmatically set exactly once before wiring up the notify
+        /// callbacks, but programmatic sets can also happen due to mid-stream changes, such
+        /// as devices being hot-unplugged.
+        pub suppress_server_writeback: Cell<bool>,
+        pub suppress_device_writeback: Cell<bool>,
+        #[template_child]
+        pub mpd_snapcast_stream_server_config: TemplateChild<adw::ActionRow>,
+        #[template_child]
+        pub mpd_snapcast_stream_copy: TemplateChild<gtk::Button>,
+        #[template_child]
+        pub mpd_snapcast_stream_status: TemplateChild<adw::ExpanderRow>,
+        #[template_child]
+        pub mpd_snapcast_stream_status_icon: TemplateChild<gtk::Image>,
+        #[template_child]
+        pub mpd_snapcast_state_desc: TemplateChild<adw::ActionRow>,
+        #[template_child]
+        pub mpd_snapcast_connection: TemplateChild<adw::ActionRow>,
+        #[template_child]
+        pub mpd_snapcast_format: TemplateChild<adw::ActionRow>,
+        #[template_child]
+        pub mpd_snapcast_buffer_age: TemplateChild<adw::ActionRow>,
+        #[template_child]
+        pub mpd_snapcast_stream_apply: TemplateChild<adw::ButtonRow>,
 
         // Visualiser data source
         #[template_child]
@@ -226,6 +272,8 @@ mod imp {
         pub valid_port: Cell<bool>,
         pub valid_unix_socket: Cell<bool>,
         pub valid_fifo_format: Cell<bool>,
+        pub valid_stream_host: Cell<bool>,
+        pub valid_stream_port: Cell<bool>,
 
         pub standalone_cfg: RefCell<MpdConfig>,
         pub dialog: WeakRef<Preferences>,
@@ -518,6 +566,20 @@ mod imp {
                     this.soxr_custom_precision.set_visible(selected == 5);
                 }
             ));
+
+            // Stream settings
+            self.mpd_snapcast_output_server
+                .set_expression(Some(&gtk::PropertyExpression::new(
+                    DualStringObject::static_type(),
+                    gtk::Expression::NONE,
+                    "display",
+                )));
+            self.mpd_snapcast_output_device
+                .set_expression(Some(&gtk::PropertyExpression::new(
+                    DualStringObject::static_type(),
+                    gtk::Expression::NONE,
+                    "display",
+                )));
         }
 
         fn dispose(&self) {
@@ -571,6 +633,10 @@ mod imp {
                 .set_text(&conn_settings.string("mpd-unix-socket"));
             self.mpd_port
                 .set_text(&conn_settings.uint("mpd-port").to_string());
+            self.mpd_snapcast_stream_host
+                .set_text(&conn_settings.string("mpd-snapcast-stream-host"));
+            self.mpd_snapcast_stream_port
+                .set_text(&conn_settings.uint("mpd-snapcast-stream-port").to_string());
 
             // Visualiser
             self.fifo_format
@@ -674,6 +740,31 @@ mod imp {
             set_row_error(&entry_row, !valid);
             self.valid_unix_socket.set(valid);
             self.update_reconnect_sensitivity();
+            // Unix-socket mode also decides whether an empty stream host is
+            // valid (no TCP host to derive from in that mode).
+            self.on_stream_host_changed();
+        }
+
+        pub fn on_stream_host_changed(&self) {
+            let entry_row = self.mpd_snapcast_stream_host.get();
+            // Empty is valid
+            let valid = !entry_row.text().is_empty() || !self.mpd_use_unix_socket.is_active();
+            set_row_error(&entry_row, !valid);
+            self.valid_stream_host.set(valid);
+            self.update_stream_apply_sensitivity();
+        }
+
+        pub fn on_stream_port_changed(&self) {
+            let entry_row = self.mpd_snapcast_stream_port.get();
+            let valid = entry_row.text().parse::<u32>().is_ok();
+            set_row_error(&entry_row, !valid);
+            self.valid_stream_port.set(valid);
+            self.update_stream_apply_sensitivity();
+        }
+
+        pub fn update_stream_apply_sensitivity(&self) {
+            self.mpd_snapcast_stream_apply
+                .set_sensitive(self.valid_stream_host.get() && self.valid_stream_port.get());
         }
 
         fn update_reconnect_sensitivity(&self) {
@@ -773,6 +864,89 @@ mod imp {
             let fifo_visible = !standalone && idx == 0;
             self.fifo_path.set_visible(fifo_visible);
             self.fifo_format.set_visible(fifo_visible);
+        }
+
+        /// Populate the library combo from the CPAL hosts available on this system.
+        pub fn populate_cpal_hosts(&self) {
+            let hosts = cpal::available_hosts()
+                .iter()
+                .map(|h| (h.name(), h.to_string()))
+                .collect::<Vec<(&str, String)>>();
+            let model = DualStringList::from_str_pairs(
+                &hosts
+                    .iter()
+                    .map(|p| (p.0, p.1.as_str()))
+                    .collect::<Vec<(&str, &str)>>(),
+            );
+            self.mpd_snapcast_output_server.set_model(Some(&model));
+            let current = &settings_manager()
+                .child("client")
+                .string("mpd-snapcast-output-server");
+            let idx = model.find(current);
+            let idx = if idx == u32::MAX {
+                model.find(cpal::default_host().id().name())
+            } else {
+                idx
+            };
+            // Suppress the notify handler for programmatic setting.
+            self.suppress_server_writeback.set(true);
+            self.mpd_snapcast_output_server.set_selected(idx);
+            self.suppress_server_writeback.set(false);
+        }
+
+        pub fn current_output_server(&self) -> cpal::Host {
+            self.mpd_snapcast_output_server
+                .selected_item()
+                .and_downcast::<DualStringObject>()
+                .map(|dso| cpal::HostId::from_str(&dso.internal()).ok())
+                .flatten()
+                .map(|id| cpal::host_from_id(id).ok())
+                .flatten()
+                .unwrap_or(cpal::default_host())
+        }
+
+        /// Populate the device combo with what the selected server reports.
+        pub fn populate_stream_output_devices(&self) {
+            let current = settings_manager()
+                .child("client")
+                .string("mpd-snapcast-output-device")
+                .to_string();
+            let host = self.current_output_server();
+            // Euphonica's cpal build offers exactly these three hosts (see
+            // populate_cpal_hosts).
+            let options = match host.id() {
+                HostId::Alsa => {
+                    cpal_alsa_output_devices(Some(current.trim_start_matches("alsa:")), true)
+                }
+                HostId::PipeWire => {
+                    // Keep cpal's synthetic default entries: they work for
+                    // streaming (cpal autoconnects to the current default)
+                    // and the default-device fallback below relies on them.
+                    cpal_pipewire_output_devices(true)
+                }
+                HostId::PulseAudio => cpal_pulseaudio_output_devices(),
+            }
+            .into_iter()
+            .map(|(display, id)| (display, id.to_string()))
+            .collect::<Vec<(String, String)>>();
+            let model = DualStringList::from_string_pairs(&options);
+            self.mpd_snapcast_output_device.set_model(Some(&model));
+
+            // Select the last used device if the library still reports it
+            let idx = model.find(&current);
+            let idx = if idx == u32::MAX {
+                if let Some(id) = host.default_output_device().map(|d| d.id().ok()).flatten() {
+                    model.find(&id.to_string())
+                } else {
+                    idx
+                }
+            } else {
+                idx
+            };
+            // Suppress the notify handler for programmatic setting.
+            self.suppress_device_writeback.set(true);
+            self.mpd_snapcast_output_device.set_selected(idx as u32);
+            self.suppress_device_writeback.set(false);
         }
 
         pub fn update_pipewire_device_list(&self, maybe_devices: Option<Vec<String>>) {
@@ -1065,6 +1239,166 @@ impl ClientPreferences {
                 }
             )
         });
+
+        // Snapcast streaming group.
+        client_state
+            .bind_property("supports-snapcast", &imp.streaming_group.get(), "sensitive")
+            .build();
+        let stream = app.get_stream();
+        // Visibility is bound to Standalone Mode (hidden when in it).
+        // Group only becomes sensitive when the connected server reports MPD ≥ 0.23.
+        conn_settings
+            .bind(
+                "mpd-stream-snapcast",
+                &imp.mpd_snapcast_stream.get(),
+                "active",
+            )
+            .build();
+
+        // Status rows are driven by the controller's properties.
+        stream
+            .bind_property("state", &imp.mpd_snapcast_stream_status.get(), "subtitle")
+            .transform_to(|_, s: AudioStreamState| Some(s.to_string())) // to_string implemented via strum
+            .sync_create()
+            .build();
+        let stream_icon = self.imp().mpd_snapcast_stream_status_icon.get();
+        stream.connect_notify_local(Some("state"), move |stream, _| {
+            set_status_icon(
+                &stream_icon,
+                match stream.state() {
+                    AudioStreamState::NotConnected => StatusIconState::Partial,
+                    AudioStreamState::Error => StatusIconState::Disabled,
+                    AudioStreamState::Connecting | AudioStreamState::Handshaking => {
+                        StatusIconState::Loading
+                    }
+                    _ => StatusIconState::Full,
+                },
+            );
+        });
+        stream.notify_state(); // sync-create
+        stream
+            .bind_property("state-desc", &imp.mpd_snapcast_state_desc.get(), "subtitle")
+            .sync_create()
+            .build();
+        stream
+            .bind_property("server", &imp.mpd_snapcast_connection.get(), "subtitle")
+            .sync_create()
+            .build();
+        stream
+            .bind_property("format", &imp.mpd_snapcast_format.get(), "subtitle")
+            .sync_create()
+            .build();
+        stream
+            .bind_property("age_ms", &imp.mpd_snapcast_buffer_age.get(), "subtitle")
+            .sync_create()
+            .build();
+
+        self.imp().on_stream_host_changed();
+        imp.mpd_snapcast_stream_host.connect_changed(clone!(
+            #[weak(rename_to = this)]
+            self,
+            move |_| {
+                this.imp().on_stream_host_changed();
+            }
+        ));
+        self.imp().on_stream_port_changed();
+        imp.mpd_snapcast_stream_port.connect_changed(clone!(
+            #[weak(rename_to = this)]
+            self,
+            move |_| {
+                this.imp().on_stream_port_changed();
+            }
+        ));
+
+        // Stream output selection: library + device
+        imp.populate_cpal_hosts();
+        imp.populate_stream_output_devices();
+        imp.mpd_snapcast_output_server
+            .connect_selected_notify(clone!(
+                #[weak(rename_to = this)]
+                self,
+                move |_| {
+                    let imp = this.imp();
+                    if !imp.suppress_server_writeback.get() {
+                        let out_s = imp.current_output_server();
+                        let _ = settings_manager()
+                            .child("client")
+                            .set_string("mpd-snapcast-output-server", &out_s.id().to_string());
+                    }
+                    imp.populate_stream_output_devices();
+                }
+            ));
+        imp.mpd_snapcast_output_device
+            .connect_selected_notify(clone!(
+                #[weak(rename_to = this)]
+                self,
+                move |_| {
+                    let imp = this.imp();
+                    if !imp.suppress_device_writeback.get()
+                        && let Some(id) = imp
+                            .mpd_snapcast_output_device
+                            .selected_item()
+                            .and_downcast::<DualStringObject>()
+                            .map(|dso| dso.internal())
+                    {
+                        let _ = settings_manager()
+                            .child("client")
+                            .set_string("mpd-snapcast-output-device", &id);
+                    }
+                }
+            ));
+
+        imp.update_stream_apply_sensitivity();
+
+        // Copy button: generate from the rows' current text
+        imp.mpd_snapcast_stream_copy.connect_clicked(clone!(
+            #[weak(rename_to = this)]
+            self,
+            move |_| {
+                let imp = this.imp();
+                let port = imp
+                    .mpd_snapcast_stream_port
+                    .text()
+                    .parse::<u32>()
+                    .unwrap_or(stream_config::DEFAULT_STREAM_PORT);
+                let snippet = stream_config::server_config_snippet(port);
+                if let Some(display) = gdk::Display::default() {
+                    display.clipboard().set_text(&snippet);
+                }
+                if let Some(dialog) = imp.dialog.upgrade() {
+                    dialog.add_toast(
+                        adw::Toast::builder()
+                            .title(String::from("Server configuration copied to clipboard"))
+                            .build(),
+                    );
+                }
+            }
+        ));
+
+        // Apply: validate, commit the three keys, re-run the state machine.
+        imp.update_stream_apply_sensitivity();
+        imp.mpd_snapcast_stream_apply.connect_activated(clone!(
+                #[weak(rename_to = this)]
+                self,
+                #[weak]
+                app,
+                move |_| {
+                    let imp = this.imp();
+                    let host = imp.mpd_snapcast_stream_host.text();
+                    let Ok(port) = imp.mpd_snapcast_stream_port.text().parse::<u32>() else {
+                        eprintln!("Refusing to apply stream settings: invalid port number.");
+                        return;
+                    };
+                    if host.is_empty() && imp.mpd_use_unix_socket.is_active() {
+                        eprintln!("Refusing to apply stream settings: explicit stream host required in Unix-socket mode.");
+                        return;
+                    }
+                    let conn_settings = settings_manager().child("client");
+                    let _ = conn_settings.set_string("mpd-snapcast-stream-host", &host);
+                    let _ = conn_settings.set_uint("mpd-snapcast-stream-port", port);
+                    app.get_stream().refresh();
+                }
+            ));
 
         imp.apply_standalone_config.connect_activated(clone!(
             #[weak(rename_to = this)]

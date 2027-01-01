@@ -417,13 +417,16 @@ mod imp {
             self.update_discography_sort_func(); // no matter what I did connect_changed() didn't fire so this will require a reboot...
 
             let ui_settings = settings_manager().child("ui");
-            ui_settings.connect_changed(Some("artist-show-logo"), clone!(
-                #[weak(rename_to = this)]
-                self,
-                move |_, _| {
-                    this.obj().on_logo_setting_changed();
-                }
-            ));
+            ui_settings.connect_changed(
+                Some("artist-show-logo"),
+                clone!(
+                    #[weak(rename_to = this)]
+                    self,
+                    move |_, _| {
+                        this.obj().on_logo_setting_changed();
+                    }
+                ),
+            );
             // Keep the settings instance alive so the signal stays connected.
             let _ = self.ui_settings.set(ui_settings);
 
@@ -1480,9 +1483,7 @@ impl ArtistContentView {
     /// logo, based on the user setting, the current layout and logo
     /// availability.
     fn apply_logo_page(&self) {
-        let enabled = settings_manager()
-            .child("ui")
-            .boolean("artist-show-logo");
+        let enabled = settings_manager().child("ui").boolean("artist-show-logo");
         // The narrow layout doesn't have the vertical space for logos;
         // always show the text title there.
         let narrow = self
@@ -1492,7 +1493,10 @@ impl ArtistContentView {
             .map(|name| name.to_string())
             .as_deref()
             .is_some_and(|name| name == "narrow");
-        if enabled && !narrow && let Some(tex) = self.imp().logo_tex.borrow().clone() {
+        if enabled
+            && !narrow
+            && let Some(tex) = self.imp().logo_tex.borrow().clone()
+        {
             if let Some(artist) = self.artist() {
                 self.imp()
                     .logo_picture
@@ -1508,8 +1512,12 @@ impl ArtistContentView {
             } else {
                 (256.0 / w).min(1.5)
             };
-            self.imp().logo_picture.set_width_request((w * scale).round().max(1.0) as i32);
-            self.imp().logo_picture.set_height_request((h * scale).round().max(1.0) as i32);
+            self.imp()
+                .logo_picture
+                .set_width_request((w * scale).round().max(1.0) as i32);
+            self.imp()
+                .logo_picture
+                .set_height_request((h * scale).round().max(1.0) as i32);
             self.imp().logo_picture.set_paintable(Some(&tex));
             self.imp().logo_stack.set_visible_child_name("logo");
         } else {
@@ -1528,18 +1536,14 @@ impl ArtistContentView {
     /// Kick off a logo fetch if we have a URL but no texture yet, and the
     /// feature is enabled. No-op otherwise.
     fn fetch_logo_if_needed(&self) {
-        if self.imp().logo_tex.borrow().is_some()
-            || self.imp().logo_fetch_handle.borrow().is_some()
+        if self.imp().logo_tex.borrow().is_some() || self.imp().logo_fetch_handle.borrow().is_some()
         {
             return;
         }
         let Some(url) = self.imp().logo_url.borrow().clone() else {
             return;
         };
-        if !settings_manager()
-            .child("ui")
-            .boolean("artist-show-logo")
-        {
+        if !settings_manager().child("ui").boolean("artist-show-logo") {
             return; // Don't download while the feature is off.
         }
         let (Some(cache), Some(artist)) = (self.imp().cache.get().cloned(), self.artist()) else {
@@ -1601,10 +1605,7 @@ impl ArtistContentView {
                 |_| {},
             );
             genres_box.append(&tag);
-            self.imp()
-                .genre_names
-                .borrow_mut()
-                .insert(genre.to_owned());
+            self.imp().genre_names.borrow_mut().insert(genre.to_owned());
             let genres_stack = self.imp().genres_stack.get();
             if genres_stack
                 .visible_child_name()

@@ -53,11 +53,22 @@ impl DualStringList {
     }
 
     /// String order: display and internal
-    pub fn from_string_pairs(pairs: &[(&str, &str)]) -> Self {
+    pub fn from_str_pairs(pairs: &[(&str, &str)]) -> Self {
         let res: Self = glib::Object::builder().build();
         let objs = pairs
             .iter()
             .map(|(display, internal)| DualStringObject::new(*display, *internal))
+            .collect();
+        res.imp().items.replace(objs);
+        res
+    }
+
+    /// String order: display and internal
+    pub fn from_string_pairs(pairs: &[(String, String)]) -> Self {
+        let res: Self = glib::Object::builder().build();
+        let objs = pairs
+            .iter()
+            .map(|(display, internal)| DualStringObject::new(display, internal))
             .collect();
         res.imp().items.replace(objs);
         res
