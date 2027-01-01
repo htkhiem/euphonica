@@ -481,10 +481,6 @@ fn pull_resample_fill(
     bits: u16,
     info: &cpal::OutputCallbackInfo,
 ) {
-    // Pull exactly what the resampler will consume for this callback's
-    // device frames. The fractional carry-over lives inside rubato, so any
-    // slack here accumulates (sample drops once a FIFO overflows — see the
-    // history in resample.rs) and drains the server-lead buffer.
     let in_frames = converter.input_frames_needed(frames);
 
     let ts = info.timestamp();

@@ -30,7 +30,7 @@
 // target playhead, skip forward to the schedule (dropping or seeking past the
 // stale stretch). Small clock drift is absorbed by the buffer lead (~1s).
 
-use std::collections::VecDeque;
+use std::{collections::VecDeque, sync::Arc};
 
 use snapcast_proto::SampleFormat;
 
@@ -41,7 +41,7 @@ const REANCHOR_THRESHOLD_USEC: i64 = 500_000;
 struct Chunk {
     /// when this chunk starts, in server-side time
     start_usec: i64,
-    data: Vec<u8>,
+    data: Arc<Vec<u8>>,
     read_pos: usize,
 }
 
@@ -126,7 +126,7 @@ impl SyncBuffer {
     }
 
     /// Enqueue a PCM chunk stamped with server monotonic time.
-    pub fn push_back(&mut self, start_usec: i64, data: Vec<u8>) {
+    pub fn push_back(&mut self, start_usec: i64, data: Arc<Vec<u8>>) {
         // self.received += 1;
         self.chunks.push_back(Chunk {
             start_usec,

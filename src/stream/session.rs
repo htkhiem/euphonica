@@ -35,7 +35,7 @@
 use std::io::{self, ErrorKind, Read, Write};
 use std::net::{TcpStream, ToSocketAddrs};
 use std::panic::{self, AssertUnwindSafe};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -281,10 +281,11 @@ impl<'a> StreamSession<'a> {
                 }
             }
             MessagePayload::WireChunk(wc) => {
+                let payload = Arc::new(wc.payload);
                 self.buffer
                     .lock()
                     .unwrap_or_else(|e| e.into_inner())
-                    .push_back(wc.timestamp.to_usec(), wc.payload);
+                    .push_back(wc.timestamp.to_usec(), payload);
             }
             MessagePayload::Time(t) => {
                 // snapcast-rs's Time-echo arm copied verbatim :D

@@ -24,7 +24,9 @@ mod engine;
 mod resample;
 mod session;
 mod sink;
+mod tap;
 pub mod time_provider;
 
 pub use controller::{AudioStream, AudioStreamState};
 pub use engine::EngineEvent;
+pub use tap::Tap;
