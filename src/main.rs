@@ -22,6 +22,7 @@ mod application;
 mod cache;
 mod client;
 mod common;
+#[rustfmt::skip]
 mod config;
 mod library;
 mod meta_providers;
