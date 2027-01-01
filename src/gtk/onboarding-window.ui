@@ -495,11 +495,11 @@
                                     <child>
                                       <object class="AdwPreferencesGroup" id="streaming_group">
                                         <property name="title" translatable="true">Audio Streaming</property>
-                                        <property name="description" translatable="true">Play back audio locally from a remote MPD 0.23+ server via the Snapcast protocol.</property>
+                                        <property name="description" translatable="true">If the above server is not on this machine, you might want to set up a Snapcast output to stream the audio here.</property>
                                         <child>
                                           <object class="AdwSwitchRow" id="mpd_snapcast_stream">
                                             <property name="title" translatable="true">Stream audio from MPD</property>
-                                            <property name="subtitle" translatable="true">Requires the remote server to have a Snapcast output set up.</property>
+                                            <property name="subtitle" translatable="true">Requires the remote server to run MPD 0.23+ and have a Snapcast output set up.</property>
                                           </object>
                                         </child>
                                         <child>
