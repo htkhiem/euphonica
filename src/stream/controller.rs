@@ -28,6 +28,7 @@ use std::cell::{Cell, OnceCell, RefCell};
 use std::sync::{Arc, Mutex};
 use strum_macros::Display;
 
+use super::Tap;
 use super::buffer::SyncBuffer;
 use super::time_provider::TimeProvider;
 
@@ -48,8 +49,6 @@ const ERROR_ICON_STREAK: u32 = 3;
 /// A running engine plus the handles the sink needs.
 pub struct EngineSession {
     handle: engine::EngineHandle,
-    sync_buffer: Arc<Mutex<SyncBuffer>>,
-    time_provider: Arc<Mutex<TimeProvider>>,
     /// Server address this engine was spawned with, for change detection.
     host: String,
     port: u32,
@@ -97,6 +96,11 @@ mod imp {
         pub engine_rx_handle: RefCell<Option<glib::JoinHandle<()>>>,
         pub sink: RefCell<Option<sink::StreamSink>>,
         pub format: RefCell<Option<SampleFormat>>,
+
+        // Taps for to support multiple consumers of the same stream.
+        pub playback_tap: Arc<Mutex<Tap>>,
+        pub visualizer_tap: Arc<Mutex<Tap>>,
+
         #[property(get, name = "format")]
         pub format_str: RefCell<String>,
         /// How far ahead MPD will stream. If this exists (> 0) treat handshaking as complete.
@@ -146,6 +150,7 @@ impl AudioStream {
         let imp = self.imp();
         imp.client_state.set(Some(&client.get_client_state()));
         imp.player.set(Some(player));
+
         self.bind_state();
         self.refresh();
     }
@@ -301,12 +306,17 @@ impl AudioStream {
         // Pass state = Connecting to it since that's our future state (let it set that for us lol)
         self.stop_engine(AudioStreamState::Connecting, None);
 
-        let (handle, sync_buffer, time_provider, events) =
-            engine::spawn(config.host.clone(), config.port as u16, (*APP_UUID).clone());
+        let (handle, events) = engine::spawn(
+            config.host.clone(),
+            config.port as u16,
+            (*APP_UUID).clone(),
+            vec![
+                self.imp().playback_tap.clone(),
+                self.imp().visualizer_tap.clone(),
+            ],
+        );
         imp.engine.replace(Some(EngineSession {
             handle,
-            sync_buffer: Arc::clone(&sync_buffer),
-            time_provider: Arc::clone(&time_provider),
             host: config.host,
             port: config.port,
         }));
@@ -504,8 +514,7 @@ impl AudioStream {
         imp.sink.take();
         if let Some(session) = imp.engine.borrow().as_ref() {
             match sink::build(
-                Arc::clone(&session.sync_buffer),
-                Arc::clone(&session.time_provider),
+                imp.playback_tap.clone(),
                 format,
                 device,
             ) {

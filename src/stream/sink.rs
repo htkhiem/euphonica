@@ -42,6 +42,7 @@ use std::sync::{Arc, Mutex};
 use cpal::traits::{DeviceTrait, StreamTrait};
 use snapcast_proto::SampleFormat;
 
+use super::Tap;
 use super::buffer::SyncBuffer;
 use super::resample::ResamplerWrapper;
 use super::time_provider::TimeProvider;
@@ -93,8 +94,7 @@ struct ConfigCandidate {
 /// Build and start a sink for the given stream format, playing through
 /// the given CPAL device.
 pub fn build(
-    sync_buffer: Arc<Mutex<SyncBuffer>>,
-    time_provider: Arc<Mutex<TimeProvider>>,
+    tap: Arc<Mutex<Tap>>,
     format: SampleFormat,
     device: cpal::Device,
 ) -> Result<StreamSink, String> {
@@ -186,8 +186,7 @@ pub fn build(
             device,
             stream_config,
             &device_name,
-            sync_buffer,
-            time_provider,
+            tap,
             rate,
             play_rate,
             channels as usize,
@@ -200,8 +199,7 @@ pub fn build(
             device,
             stream_config,
             &device_name,
-            sync_buffer,
-            time_provider,
+            tap,
             rate,
             channels as usize,
             frame_size,
@@ -228,8 +226,7 @@ fn build_direct(
     device: cpal::Device,
     config: cpal::StreamConfig,
     device_name: &str,
-    sync_buffer: Arc<Mutex<SyncBuffer>>,
-    time_provider: Arc<Mutex<TimeProvider>>,
+    tap: Arc<Mutex<Tap>>,
     rate: u32,
     channels: usize,
     frame_size: usize,
@@ -257,8 +254,7 @@ fn build_direct(
                             pull_and_emit(
                                 &mut buf,
                                 data.len() / channels,
-                                &sync_buffer,
-                                &time_provider,
+                                tap.as_ref(),
                                 rate,
                                 channels,
                                 frame_size,
@@ -286,8 +282,7 @@ fn build_direct(
                             pull_and_emit(
                                 &mut buf,
                                 data.len() / channels,
-                                &sync_buffer,
-                                &time_provider,
+                                tap.as_ref(),
                                 rate,
                                 channels,
                                 frame_size,
@@ -325,8 +320,7 @@ fn build_resampled(
     device: cpal::Device,
     config: cpal::StreamConfig,
     device_name: &str,
-    sync_buffer: Arc<Mutex<SyncBuffer>>,
-    time_provider: Arc<Mutex<TimeProvider>>,
+    tap: Arc<Mutex<Tap>>,
     stream_rate: u32,
     device_rate: u32,
     channels: usize,
@@ -346,6 +340,7 @@ fn build_resampled(
     let pcm_buf: Vec<u8> = Vec::new();
     let stage: Vec<f32> = Vec::new();
 
+    let tap_clone = tap.clone();
     let output: Box<dyn StreamTrait> = match device_format {
         cpal::SampleFormat::F32 => {
             let mut buf = pcm_buf;
@@ -360,10 +355,8 @@ fn build_resampled(
                                 &mut stage,
                                 &mut converter,
                                 data.len() / channels,
-                                &sync_buffer,
-                                &time_provider,
+                                tap.as_ref(),
                                 stream_rate,
-                                device_rate,
                                 channels,
                                 frame_size,
                                 bits,
@@ -392,10 +385,8 @@ fn build_resampled(
                                 &mut stage,
                                 &mut converter,
                                 data.len() / channels,
-                                &sync_buffer,
-                                &time_provider,
+                                tap.as_ref(),
                                 stream_rate,
-                                device_rate,
                                 channels,
                                 frame_size,
                                 bits,
@@ -427,8 +418,7 @@ fn build_resampled(
 fn pull_and_emit(
     pcm_buf: &mut Vec<u8>,
     frames: usize,
-    sync_buffer: &Arc<Mutex<SyncBuffer>>,
-    time_provider: &Arc<Mutex<TimeProvider>>,
+    tap: &Mutex<Tap>,
     rate: u32,
     channels: usize,
     frame_size: usize,
@@ -444,17 +434,13 @@ fn pull_and_emit(
         .unwrap_or(0)
         + (frames as i64 * 1_000_000) / rate as i64;
     // Estimate current server playhead pos as local time since boot + that base diff.
-    let server_now = snapcast_proto::time::now_usec()
-        + time_provider
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .diff_to_server_usec();
+    {
+        let mut locked_tap = tap.lock().unwrap_or_else(|err| err.into_inner());
+        let server_now = snapcast_proto::time::now_usec() + locked_tap.diff_to_server_usec();
 
-    pcm_buf.resize(frames * frame_size, 0);
-    sync_buffer
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .get_player_chunk_or_silence(server_now, dac_usec, pcm_buf, frames as u32);
+        pcm_buf.resize(frames * frame_size, 0);
+        locked_tap.get_player_chunk_or_silence(server_now, dac_usec, pcm_buf, frames as u32);
+    }
 
     let sample_size = frame_size / channels.max(1);
     for idx in 0..frames * channels {
@@ -472,9 +458,7 @@ fn pull_resample_fill(
     stage: &mut Vec<f32>,
     converter: &mut ResamplerWrapper,
     frames: usize,
-    sync_buffer: &Arc<Mutex<SyncBuffer>>,
-    time_provider: &Arc<Mutex<TimeProvider>>,
-    _stream_rate: u32,
+    tap: &Mutex<Tap>,
     device_rate: u32,
     channels: usize,
     frame_size: usize,
@@ -492,17 +476,13 @@ fn pull_resample_fill(
         .map(|d| d.as_micros() as i64)
         .unwrap_or(0)
         + (frames as i64 * 1_000_000) / device_rate as i64;
-    let server_now = snapcast_proto::time::now_usec()
-        + time_provider
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .diff_to_server_usec();
+    {
+        let mut locked_tap = tap.lock().unwrap_or_else(|err| err.into_inner());
+        let server_now = snapcast_proto::time::now_usec() + locked_tap.diff_to_server_usec();
 
-    pcm_buf.resize(in_frames * frame_size, 0);
-    sync_buffer
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .get_player_chunk_or_silence(server_now, dac_usec, pcm_buf, in_frames as u32);
+        pcm_buf.resize(in_frames * frame_size, 0);
+        locked_tap.get_player_chunk_or_silence(server_now, dac_usec, pcm_buf, in_frames as u32);
+    }
 
     stage.clear();
     stage.resize(frames * channels, 0.0);

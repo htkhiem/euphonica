@@ -45,6 +45,7 @@ use std::sync::{Arc, Mutex};
 use async_channel::Receiver;
 use snapcast_proto::SampleFormat;
 
+use super::Tap;
 use super::buffer::SyncBuffer;
 use super::session;
 use super::time_provider::TimeProvider;
@@ -111,28 +112,17 @@ impl Drop for EngineHandle {
 /// time provider (for the sink), and the event receiver for the controller.
 pub type EngineBundle = (
     EngineHandle,
-    Arc<Mutex<SyncBuffer>>,
-    Arc<Mutex<TimeProvider>>,
     Receiver<EngineEvent>,
 );
 
-pub fn spawn(host: String, port: u16, app_uuid: String) -> EngineBundle {
-    // Placeholder format until the first CodecHeader replaces the buffer's
-    // contents. An alternative would be to use Option<> but we've got enough nesting here...
-    let sync_buffer = Arc::new(Mutex::new(SyncBuffer::new(SampleFormat::new(
-        48_000, 16, 2,
-    ))));
-    let time_provider = Arc::new(Mutex::new(TimeProvider::new()));
-
+pub fn spawn(host: String, port: u16, app_uuid: String, taps: Vec<Arc<Mutex<Tap>>>) -> EngineBundle {
     let (event_tx, event_rx) = async_channel::unbounded();
     let stop_flag = Arc::new(AtomicBool::new(false));
     let shutdown_slot: Arc<Mutex<Option<TcpStream>>> = Arc::new(Mutex::new(None));
 
-    let (flag_c, slot_c, buffer_c, tp_c, tx_c) = (
+    let (flag_c, slot_c, tx_c) = (
         Arc::clone(&stop_flag),
         Arc::clone(&shutdown_slot),
-        Arc::clone(&sync_buffer),
-        Arc::clone(&time_provider),
         event_tx.clone(),
     );
 
@@ -140,7 +130,7 @@ pub fn spawn(host: String, port: u16, app_uuid: String) -> EngineBundle {
         .name(String::from("Euphonica Snapcast Stream"))
         .spawn(move || {
             session::StreamSession::new(
-                &host, port, &app_uuid, &flag_c, &slot_c, &buffer_c, &tp_c, &tx_c,
+                &host, port, &app_uuid, &flag_c, &slot_c, taps, &tx_c,
             )
             .run();
             // The above ended? If unexpected, yell to main thread (which should still be listening to us).
@@ -157,8 +147,6 @@ pub fn spawn(host: String, port: u16, app_uuid: String) -> EngineBundle {
             shutdown_slot,
             thread: Some(thread),
         },
-        sync_buffer,
-        time_provider,
         event_rx,
     )
 }

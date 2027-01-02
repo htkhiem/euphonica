@@ -35,8 +35,8 @@
 use std::io::{self, ErrorKind, Read, Write};
 use std::net::{TcpStream, ToSocketAddrs};
 use std::panic::{self, AssertUnwindSafe};
-use std::sync::{Arc, Mutex};
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -49,6 +49,7 @@ use snapcast_proto::{MessageType, SampleFormat, Timeval};
 
 use crate::config::VERSION;
 
+use super::Tap;
 use super::buffer::SyncBuffer;
 use super::engine::EngineEvent;
 use super::time_provider::TimeProvider;
@@ -68,8 +69,8 @@ pub struct StreamSession<'a> {
     pub stop_flag: &'a AtomicBool,
     /// We hold a handle to the stream here so we can interrupt it upon receiving the stop flag
     pub stream_handle: &'a Mutex<Option<TcpStream>>,
-    pub buffer: &'a Mutex<SyncBuffer>,
-    pub time_provider: &'a Mutex<TimeProvider>,
+    pub taps: Vec<Arc<Mutex<Tap>>>,
+    // pub time_provider: &'a Mutex<TimeProvider>,
     pub event_tx: &'a Sender<EngineEvent>,
     lead_ms: Option<i64>,
     format_known: bool,
@@ -82,18 +83,18 @@ impl<'a> StreamSession<'a> {
         app_uuid: &'a str,
         stop_flag: &'a AtomicBool,
         stream_handle: &'a Mutex<Option<TcpStream>>,
-        buffer: &'a Mutex<SyncBuffer>,
-        time_provider: &'a Mutex<TimeProvider>,
+        taps: Vec<Arc<Mutex<Tap>>>,
         event_tx: &'a Sender<EngineEvent>,
     ) -> Self {
+        assert_ne!(taps.len(), 0);
         Self {
             host,
             port,
             app_uuid,
             stop_flag,
             stream_handle,
-            buffer,
-            time_provider,
+            taps,
+            // tap1, tap2,
             event_tx,
             lead_ms: None,
             format_known: false,
@@ -191,10 +192,9 @@ impl<'a> StreamSession<'a> {
                 )
                 .map_err(|e| format!("sending Time: {e}"))?;
                 let _ = self.event_tx.try_send(EngineEvent::Stats {
-                    age_ms: self
-                        .buffer
+                    age_ms: self.taps[0]
                         .lock()
-                        .map_or(0, |buffer| buffer.buffer_age_ms()),
+                        .map_or(0, |tap| tap.buffer_age_ms().unwrap_or(0)),
                 });
                 next_time_due += tick;
                 if quick_syncs > 0 {
@@ -202,8 +202,7 @@ impl<'a> StreamSession<'a> {
                     if quick_syncs == 0 {
                         // Clock-offset convergence window closed (reference-crate
                         // parity, controller.rs:229-231).
-                        let diff = self
-                            .time_provider
+                        let diff = self.taps[0]
                             .lock()
                             .unwrap_or_else(|e| e.into_inner())
                             .diff_to_server_usec();
@@ -244,10 +243,11 @@ impl<'a> StreamSession<'a> {
                 let lead = (ss.buffer_ms - ss.latency).max(0) as i64;
                 self.lead_ms = Some(lead);
                 if self.format_known {
-                    self.buffer
-                        .lock()
-                        .unwrap_or_else(|e| e.into_inner())
-                        .set_buffer_ms(lead);
+                    for tap in self.taps.iter_mut() {
+                        tap.lock()
+                            .unwrap_or_else(|e| e.into_inner())
+                            .set_buffer_ms(lead);
+                    }
                 }
                 let _ = self.event_tx.try_send(EngineEvent::ServerSettings {
                     buffer_ms: ss.buffer_ms,
@@ -259,21 +259,17 @@ impl<'a> StreamSession<'a> {
                     return Err(format!("unsupported codec: {}", ch.codec));
                 }
                 let format = parse_riff_header(&ch.payload)?;
-                let recreate_buf: bool;
-                {
-                    let mut buffer = self.buffer.lock().unwrap_or_else(|e| e.into_inner());
-                    // Technically MPD doesn't ever change format mid-stream but
-                    // if that ever happens, recreate sync buffer too.
-                    recreate_buf = !self.format_known || buffer.format() != format;
-                    if recreate_buf {
-                        *buffer = SyncBuffer::new(format);
-                        if let Some(lead) = self.lead_ms {
-                            buffer.set_buffer_ms(lead);
-                        }
-                    }
-                    self.format_known = true;
-                    // done, release lock
+                let mut recreate_buf: bool = false;
+                // Technically MPD doesn't ever change format mid-stream but
+                // if that ever happens, recreate sync buffer too.
+                for tap in self.taps.iter_mut() {
+                    recreate_buf = recreate_buf
+                        || tap
+                            .lock()
+                            .unwrap_or_else(|e| e.into_inner())
+                            .reinit_to_format(Some(format), self.lead_ms);
                 }
+                self.format_known = true;
                 if recreate_buf {
                     let _ = self
                         .event_tx
@@ -282,18 +278,21 @@ impl<'a> StreamSession<'a> {
             }
             MessagePayload::WireChunk(wc) => {
                 let payload = Arc::new(wc.payload);
-                self.buffer
-                    .lock()
-                    .unwrap_or_else(|e| e.into_inner())
-                    .push_back(wc.timestamp.to_usec(), payload);
+                let ts = wc.timestamp.to_usec();
+                for tap in self.taps.iter_mut() {
+                    tap.lock()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .push_back(ts, payload.clone());
+                }
             }
             MessagePayload::Time(t) => {
                 // snapcast-rs's Time-echo arm copied verbatim :D
                 let s2c = msg.base.received - msg.base.sent;
-                self.time_provider
-                    .lock()
-                    .unwrap_or_else(|e| e.into_inner())
-                    .calculate_diff(&t.latency, &s2c);
+                for tap in self.taps.iter_mut() {
+                    tap.lock()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .calculate_diff(&t.latency, &s2c);
+                }
             }
             MessagePayload::Error(e) => {
                 eprintln!("[snapcast] server error {}: {}", e.code, e.error);
